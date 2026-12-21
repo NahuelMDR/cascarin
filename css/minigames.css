@@ -1,0 +1,18 @@
+.game-overlay{position:fixed;inset:0;z-index:90;display:flex;flex-direction:column;
+background:linear-gradient(180deg,#2b3a67,#4c7a5b);color:#fff;touch-action:none;
+overscroll-behavior:none}
+.game-top{display:flex;align-items:center;gap:10px;padding:12px 14px;font-size:18px}
+.game-top .game-score{flex:1;font-weight:800}
+.game-stage{position:relative;flex:1;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.game-stage.paused .falling-star{animation-play-state:paused}
+.game-bottom{display:flex;align-items:center;gap:12px;padding:12px 14px calc(12px + env(safe-area-inset-bottom))}
+.game-hint{flex:1;font-weight:600}
+.falling-star{position:absolute;top:-48px;background:none;border:0;font-size:42px;cursor:pointer;
+animation:fall linear forwards;padding:6px;line-height:1}
+@keyframes fall{to{transform:translateY(calc(100dvh)) rotate(160deg)}}
+.game-result{font-size:34px;font-weight:900;text-align:center}
+.snake-board{border-radius:18px;box-shadow:0 10px 30px rgba(0,0,0,.3);touch-action:none}
+.dir-pill{position:absolute;top:14px;left:50%;transform:translateX(-50%) scale(.8);
+background:rgba(255,255,255,.92);color:var(--ink);border-radius:999px;padding:4px 18px;
+font-size:26px;font-weight:900;opacity:0;transition:opacity .15s,transform .15s;pointer-events:none}
+.dir-pill.show{opacity:1;transform:translateX(-50%) scale(1)}

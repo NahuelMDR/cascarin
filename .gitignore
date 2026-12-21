@@ -1,0 +1,15 @@
+# Secretos y configuración local (nunca al repo)
+.env
+.env.*
+*.key
+*.pem
+credentials*.json
+config.local.js
+js/config.local.js
+
+# Archivos generados y locales
+node_modules/
+*.zip
+.DS_Store
+cascarin-partida.json
+*-partida.json

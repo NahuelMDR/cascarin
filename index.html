@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cascarín — tu criatura de bolsillo</title>
+<meta name="description" content="Cascarín: cría tu criatura desde el huevo, juega, cultiva, cocina y visita a otros cascarines.">
+<meta name="theme-color" content="#7fe0b2">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌱</text></svg>">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/scene.css">
+<link rel="stylesheet" href="css/panels.css">
+<link rel="stylesheet" href="css/minigames.css">
+</head>
+<body>
+<div id="app" class="shell">
+  <header class="topbar">
+    <div class="brand"><span class="brand-egg" aria-hidden="true">🥚</span>
+      <div><h1>Cascarín</h1><p id="sync-label" class="sync-label">Modo local</p></div>
+    </div>
+    <div class="top-actions">
+      <span id="coins" class="coins" title="Monedas">🪙 0</span>
+      <button id="account-btn" class="btn small">Cuenta</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section id="tab-inicio" class="tab-panel"></section>
+    <section id="tab-jugar" class="tab-panel" hidden></section>
+    <section id="tab-tienda" class="tab-panel" hidden></section>
+    <section id="tab-huerto" class="tab-panel" hidden></section>
+    <section id="tab-ficha" class="tab-panel" hidden></section>
+    <section id="tab-visitas" class="tab-panel" hidden></section>
+  </main>
+
+  <nav class="tabbar" aria-label="Secciones">
+    <button data-tab="inicio" class="active"><span>🏠</span>Inicio</button>
+    <button data-tab="jugar"><span>🎮</span>Jugar</button>
+    <button data-tab="tienda"><span>🛒</span>Tienda</button>
+    <button data-tab="huerto"><span>🌱</span>Huerto</button>
+    <button data-tab="ficha"><span>📋</span>Ficha</button>
+    <button data-tab="visitas"><span>👋</span>Visitas</button>
+  </nav>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="modal-root"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/data.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/storage.js"></script>
+<script src="js/minigames.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
