@@ -138,6 +138,11 @@
   function freshSent(date){return{date:date||'',stickers:{},gifts:{},useful:{},caresses:{},giftCount:0,usefulRewarded:0,realGifts:{},realGiftCount:0}}
   function freshHome(){return{slots:initialSlots(),inventory:initialInventory(),placed:initialPlaced(),ambients:[null,null,null],activeAmbient:null,nextUid:6}}
   function freshShell(){return{visible:true,color:'menta',pattern:'liso',sticker:null,ownedPatterns:['liso'],ownedStickers:freeShellStickers()}}
+  // Tutoriales guiados: qué guías ya se vieron (no reaparecen solas; se
+  // repiten desde el botón de ayuda) y si la pieza de práctica de la
+  // habitación ya se entregó. Ver docs/TUTORIALES.md.
+  function freshTutorials(){return{casa:false,casaGift:false}}
+  const TUTORIAL_GIFT_ID='planta-helecho'; // pieza sencilla y barata
   function freshSocial(){return{friendCode:generateFriendCode(),favorites:[],blocked:[],reported:[],guestbook:[],sent:freshSent(''),inbox:[],acceptedGiftIds:[],lastDemoGiftDay:'',nextGiftSeq:1}}
   function newWish(s,now,force){
     if(!force && s.wish && s.wish.cooldownUntil>now)return;
@@ -186,7 +191,7 @@
       missions:{date:'',list:[]},shop:{date:'',stock:{},special:null,specialStock:0,offer:null},
       achievements:[],collection:['bebe-clasica'],records:{stars:0,snake:0},counters:{},diary:[],
       bonus:null,recipesSeen:['ensalada','sopa','batido'],profile:{nickname:'',isPublic:false},visitsGiven:{},
-      home:freshHome(),shell:freshShell(),social:freshSocial()};
+      home:freshHome(),shell:freshShell(),social:freshSocial(),tutorials:freshTutorials()};
     ensureDaily(s,now);diary(s,'Un huevo apareció en casa. ¡A cuidarlo!',now);return s;
   }
   const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -445,6 +450,11 @@
       acceptedGiftIds:idList(socialIn.acceptedGiftIds).slice(-100),
       lastDemoGiftDay:typeof socialIn.lastDemoGiftDay==='string'?socialIn.lastDemoGiftDay:'',
       nextGiftSeq:Math.max(1,Math.floor(socialIn.nextGiftSeq)||1)};
+    // Migración tutoriales: partidas anteriores no traen el campo y se
+    // les ofrece la guía la primera vez que entren en Casa; valores
+    // raros se sanean a booleanos sin tocar el resto de la partida.
+    const tutorialsIn=isObj(s.tutorials)?s.tutorials:{};
+    out.tutorials={casa:!!tutorialsIn.casa,casaGift:!!tutorialsIn.casaGift};
     ensureDaily(out,now);return out;
   }
   function addXp(s,amount,now,msgs){
@@ -1516,6 +1526,32 @@
   // correo). La casa va tal cual: fondo, colocaciones libres e
   // inventario de decoración. El snack favorito solo se enseña si ya
   // se descubrió jugando (sin spoilers).
+  // --- Tutorial de la habitación ---
+  // Al empezar la guía (automática la primera vez o repetida desde la
+  // ayuda) se entrega UNA sola vez una pieza sencilla de práctica, solo
+  // si no hay ningún objeto libre en el inventario con el que practicar
+  // «Poner». La marca casaGift se pone siempre al primer inicio, haya
+  // regalo o no, para que repetir la guía nunca duplique la pieza ni
+  // se pueda farmear colocando/vendiendo lo que ya se tenía.
+  function startCasaTutorial(s){
+    if(!isObj(s.tutorials))s.tutorials=freshTutorials();
+    if(s.tutorials.casaGift)return{ok:true,gifted:false,msgs:[]};
+    s.tutorials.casaGift=true;
+    const hasFree=Object.entries(s.home.inventory||{})
+      .some(([id,qty])=>qty>0&&isFreeDecor(id));
+    if(hasFree)return{ok:true,gifted:false,msgs:[]};
+    s.home.inventory[TUTORIAL_GIFT_ID]=(s.home.inventory[TUTORIAL_GIFT_ID]||0)+1;
+    const item=decorItem(TUTORIAL_GIFT_ID);
+    return{ok:true,gifted:true,itemId:TUTORIAL_GIFT_ID,
+      msgs:['Te he dejado un '+item.name.toLowerCase()+' en tu inventario para practicar.']};
+  }
+  // Terminar o saltar una guía la marca como vista: no vuelve a salir
+  // sola, pero puede repetirse desde la ayuda cuando se quiera.
+  function finishTutorial(s,id){
+    if(!isObj(s.tutorials))s.tutorials=freshTutorials();
+    if(id==='casa')s.tutorials.casa=true;
+    return{ok:true,msgs:[]};
+  }
   function publicSnapshot(s){
     const shell=isObj(s.shell)?s.shell:{};
     const fav=s.favorite&&s.favorite.discovered
@@ -1541,5 +1577,6 @@
     validGiftItem,giftItemInfo,giftableItems,giftBuyPrice,canSendRealGift,sendRealGift,
     recordRemoteGiftSent,recordRemoteGiftAccepted,recordRemoteHelp,
     receiveRealGift,acceptGift,maybeDemoGift,helpNeighbor,receiveHelp,
-    unblockProfile,reportProfile,isValidFriendCode,normalizeFriendCode};
+    unblockProfile,reportProfile,isValidFriendCode,normalizeFriendCode,
+    startCasaTutorial,finishTutorial,TUTORIAL_GIFT_ID};
 });

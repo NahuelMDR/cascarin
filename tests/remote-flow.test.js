@@ -342,6 +342,24 @@ async function paso(nombre, fn) {
   }
 }
 
+// Nuevo flujo de Casa: primera entrada con tutorial (saltable) y el
+// inventario en su hoja inferior; regalar vive en el detalle.
+async function abrirInventarioCasa() {
+  const saltar = $('[data-tutorial-skip]');
+  if (saltar) {
+    pulsar(saltar, 'Saltar el tutorial de Casa');
+    afirmar(await esperarA(() => !$('.tutorial') ? true : null),
+      'el tutorial no se cierra al saltarlo');
+  }
+  const hoja = $('.casa-sheet');
+  if (!hoja || !hoja.querySelector('.casa-sheet-tab.active[data-casa-panel="inventario"]')) {
+    pulsar($('#tab-casa .casa-actions [data-casa-panel="inventario"]'),
+      'botón Inventario de Casa');
+  }
+  afirmar(await esperarA(() => $('.casa-sheet') ? true : null),
+    'no se abre la hoja de Inventario');
+}
+
 async function principal() {
   console.log('Prueba del flujo remoto B1.1 de Cascarín (Supabase falso, sin red)\n');
   afirmar(await arrancar(), 'la app no pinta al arrancar con sesión');
@@ -388,6 +406,7 @@ async function principal() {
 
   await paso('si la RPC de envío falla, el estado local no se toca', async () => {
     await irA('casa');
+    await abrirInventarioCasa();
     servidor.fallarSiguienteRegalo = true;
     const boton = $$('[data-gift-item="semilla:lechuga"]')[0];
     pulsar(boton, 'regalar semilla');
@@ -406,7 +425,12 @@ async function principal() {
   });
 
   await paso('enviar en remoto descuenta una sola vez (sin doble cobro)', async () => {
-    pulsar($('[data-inventory="planta-flores"] [data-gift-item]'), 'regalar maceta');
+    await abrirInventarioCasa();
+    const tarjeta = $('[data-inventory="planta-flores"]');
+    afirmar(tarjeta, 'falta la maceta en el inventario');
+    tarjeta.click();
+    await esperar(80);
+    pulsar($('[data-gift-item="decor:planta-flores"]'), 'regalar maceta desde su detalle');
     afirmar(await esperarA(() => $('#gift-send')), 'modal de regalo');
     pulsar($('#gift-send'), 'enviar regalo a Luna');
     const partida = await esperarA(() => {

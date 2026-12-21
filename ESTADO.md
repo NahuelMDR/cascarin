@@ -135,10 +135,70 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   de cada acción, el servidor descuenta/cobra/suma sobre la partida
   guardada y el cliente adopta `{partida, version_partida}` sin
   descontar ni sumar también en local (sin doble cobro ni doble suma).
+- **Casa simplificada + tutorial + tienda con botones (21-12-2026,
+  feedback de Nahuel: la habitación se había complicado)**: Casa queda
+  con la habitación protagonista y una sola fila de 4 botones
+  (Inventario, Temas, Ambientes, Carcasa), cada uno con su hoja
+  inferior (abrir uno cierra el anterior; también se cambia desde la
+  propia hoja) y ayuda «?» discreta. Inventario en rejilla simple con
+  «Poner»; vender/regalar/vista previa en el detalle del objeto.
+  Objeto seleccionado con mini-barra pegada (Mover, Tamaño, Girar,
+  Guardar y «Más» con frente/atrás/tamaños); tocar fuera deselecciona,
+  «Mover» arma el tocar-para-soltar y el arrastre sigue igual. Temas y
+  ambientes como tarjetas con miniatura; carcasa con muestras tocables
+  de color/dibujo/pegatina y ocultar; postal dentro de Ambientes.
+  Comprar decoración vive solo en Tienda → Decoración (antes también
+  había catálogo en Casa). Inicio sin controles de casa. **Tutorial
+  guiado de la habitación**: primera entrada en Casa, 6 pasos
+  oscureciendo el resto y resaltando el elemento, bocadillo corto con
+  Siguiente/Saltar, repetible desde «?», estado en la partida
+  (`tutorials`, migración en `normalize()`), pieza de práctica única
+  (helecho) si no hay objeto libre en el inventario y «Ir a la tienda»
+  si aun así está vacío; patrón reutilizable en `docs/TUTORIALES.md`.
+  **Tienda con botones**: categorías fijas Hoy, Comida, Semillas,
+  Cocina, Decoración y Accesorios (cada producto en una sola; Hoy es
+  el escaparate del especial y la oferta), tarjetas uniformes con
+  imagen, nombre, «Tienes N», precio/stock y botón principal, y
+  detalle al tocar para vender sobrantes, regalar, dar, poner en casa
+  y vista previa. Categoría recordada en la sesión. Sin perder
+  ninguna función anterior y conservando partidas.
 - **Git local** con historial limpio y `.gitignore` que excluye secretos
   y archivos locales. Sin repo remoto ni push todavía.
 
 ## Verificado (21-12-2026)
+
+- `node tests/logic.test.js`: **32 pruebas superadas** (nueva: tutorial
+  de la habitación — regalo único sin duplicar ni farmear al repetir,
+  sin regalo si ya hay objeto libre pero con marca puesta, migración
+  de partida sin campo y saneado de valores raros).
+- QA de flujo en jsdom (modo local, guion temporal fuera del repo):
+  tutorial automático de 6 pasos con hoja/mini-barra en su paso, no
+  reaparece, se repite desde «?» sin duplicar el regalo, inventario
+  rejilla/detalle/Poner, mini-barra completa, tocar fuera
+  deselecciona, hojas de Temas/Ambientes/Carcasa, guardar objeto,
+  categorías de tienda sin duplicados entre ellas y recordada en la
+  sesión, comprar decoración al inventario y vender/regalar desde el
+  detalle; segundo guion: inventario vacío ofrece «Ir a la tienda»,
+  vista previa y poner desde el detalle de tienda, arrastre con
+  puntero y tocar-para-soltar con «Mover». Sin errores de consola.
+- `node --check` en todos los JS tocados.
+- Pasada QA de humo UX (21-12-2026): `tests/smoke-b1.js` **18/18** y
+  `tests/smoke-b11.js` **10/10** adaptados al nuevo flujo (saltar el
+  tutorial, abrir hojas, comprar en Tienda → Decoración, vender/regalar
+  desde el detalle, mini-barra) sin rebajar aserciones; nuevo
+  `tests/smoke-ux.js` **11/11** (tutorial completo de 6 pasos, repetir
+  desde «?» sin duplicar el helecho, saltarlo en partida nueva sin que
+  reaparezca tras recargar, paneles exclusivos, poner y mini-barra
+  completa, comprar en las 6 categorías con la categoría recordada en
+  la sesión, vender/regalar desde el detalle, inventario sin objeto
+  libre que guía a la tienda e Inicio sin controles de casa);
+  `tests/remote-flow.test.js` **8/8** adaptado al nuevo acceso al
+  regalo. Sin inglés, sin referencias a otros juegos y sin errores de
+  consola en ninguno. Revisión CSS estática a 320 px con tres arreglos:
+  la mini-barra se salía de la habitación (clamp fijo de 104 px con
+  barra de hasta 270 px; ahora según su ancho real), la fila de
+  pestañas desbordaba (7 botones de 46 px mínimos; ahora se reparten
+  el ancho) y etiquetas de Casa/hoja con letra menor y corte seguro.
 
 - `node tests/logic.test.js`: **31 pruebas superadas** (B1.1: inventario
   con cantidades y compra repetida, poner/mover con clamp —incluida la

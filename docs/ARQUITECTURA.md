@@ -27,7 +27,8 @@ reescribir nada.
   huecos en `slots`, inventario con cantidades en `inventory`,
   colocaciones libres en `placed` y ambientes), carcasa (`shell`) y
   social (`social`: código de amigo, favoritos, bloqueados, libro de
-  visitas, bandeja de regalos y gestos enviados hoy). Invariante de la
+  visitas, bandeja de regalos y gestos enviados hoy) y tutoriales
+  vistos (`tutorials`). Invariante de la
   casa: inventario + colocadas = total poseído de cada pieza.
 - `createState()` crea, `normalize()` migra/repara estados antiguos o
   parciales, `applyTime()` aplica el paso del tiempo por pasos horarios.
@@ -39,6 +40,29 @@ reescribir nada.
 - Antifarmeo: habilidades con tope de 30 puntos/día, deseo con
   enfriamiento de 45 min, misiones con reclamo único, venta por debajo del
   precio de compra, recompensas de minijuego con techo.
+
+## Interfaz: Casa, tutorial y Tienda
+
+- **Casa simplificada**: la habitación es la protagonista y debajo solo
+  hay 4 botones (Inventario, Temas, Ambientes, Carcasa), cada uno con
+  su hoja inferior; abrir uno cierra el anterior. Comprar decoración
+  vive en Tienda → Decoración y llega al Inventario; vender/regalar va
+  en el detalle del objeto, no en la rejilla. El objeto seleccionado
+  muestra una mini-barra pegada a él (Mover, Tamaño, Girar, Guardar y
+  «Más» con frente/atrás/tamaños); tocar fuera deselecciona y «Mover»
+  arma el tocar-para-soltar alternativo al arrastre. Inicio no lleva
+  controles de casa: solo mirar y tocar a la mascota.
+- **Tutorial guiado de la habitación**: primera entrada en Casa, 6
+  pasos con foco luminoso y bocadillo, saltable, repetible desde «?»,
+  con pieza de práctica única si el inventario no tiene objetos
+  libres. Patrón reutilizable en `docs/TUTORIALES.md`.
+- **Tienda con botones**: categorías fijas (Hoy, Comida, Semillas,
+  Cocina, Decoración, Accesorios); cada producto vive en una sola
+  categoría y Hoy es solo el escaparate del especial y la oferta del
+  día. Tarjetas uniformes (imagen, nombre, «Tienes N», precio, botón
+  principal) y detalle al tocar para vender sobrantes, regalar, dar,
+  poner en casa o ver la vista previa. La categoría se recuerda
+  durante la sesión.
 
 ## Datos en Supabase (`supabase/schema.sql`)
 

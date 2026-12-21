@@ -877,4 +877,43 @@ check('invariante de objetos: estrés aleatorio sin duplicar ni perder', () => {
     checkInvariant(paso);
   }
 });
+
+check('tutorial de la habitación: regalo único, migración y no reaparece', () => {
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  assert.deepEqual(s.tutorials, { casa: false, casaGift: false });
+  // Sin objeto libre en el inventario: una pieza sencilla de práctica.
+  const first = L.startCasaTutorial(s);
+  assert.equal(first.gifted, true);
+  assert.equal(L.inventoryCount(s, L.TUTORIAL_GIFT_ID), 1);
+  // Repetir la guía no duplica, ni siquiera tras ponerla y guardarla.
+  assert.equal(L.startCasaTutorial(s).gifted, false);
+  assert.equal(L.inventoryCount(s, L.TUTORIAL_GIFT_ID), 1);
+  const placed = L.placeDecor(s, L.TUTORIAL_GIFT_ID, T0);
+  assert.equal(placed.ok, true);
+  assert.equal(L.startCasaTutorial(s).gifted, false);
+  assert.equal(L.ownedCount(s, L.TUTORIAL_GIFT_ID), 1, 'sin farmeo al repetir');
+  // Terminar o saltar marca la guía como vista y se conserva al recargar.
+  L.finishTutorial(s, 'casa');
+  const reloaded = L.normalize(JSON.parse(JSON.stringify(s)), T0);
+  assert.deepEqual(reloaded.tutorials, { casa: true, casaGift: true });
+  // Si ya hay un objeto libre en el inventario no hay regalo, pero la
+  // marca queda puesta para que no aparezca después por sorpresa.
+  const rich = L.createState('Rica', 'sol', T0); hatchFully(rich, T0);
+  rich.home.inventory['luz-guirnalda'] = 1;
+  assert.equal(L.startCasaTutorial(rich).gifted, false);
+  assert.equal(rich.tutorials.casaGift, true);
+  delete rich.home.inventory['luz-guirnalda'];
+  assert.equal(L.startCasaTutorial(rich).gifted, false);
+  assert.equal(L.inventoryCount(rich, L.TUTORIAL_GIFT_ID), 0);
+  // Partida anterior sin campo: se le ofrece la guía y nada se pierde.
+  const old = L.normalize({ schema: 1, pet: { name: 'Viejo', color: 'sol', hatched: true },
+    coins: 77 }, T0);
+  assert.deepEqual(old.tutorials, { casa: false, casaGift: false });
+  assert.equal(old.coins, 77);
+  // Valores raros se sanean a booleanos.
+  const weird = L.normalize({ schema: 1, pet: { name: 'Raro', color: 'sol', hatched: true },
+    tutorials: { casa: 'sí', casaGift: 1 } }, T0);
+  assert.deepEqual(weird.tutorials, { casa: true, casaGift: true });
+});
+
 console.log('\n' + passed + ' pruebas superadas.');

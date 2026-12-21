@@ -1,0 +1,61 @@
+# Tutoriales guiados de Cascarín
+
+Patrón para enseñar una pantalla sin recargarla de texto: una guía corta
+que oscurece el resto, resalta un elemento cada vez y muestra un
+bocadillo breve con **Siguiente** y **Saltar**. Implementado de momento
+solo para la habitación (Casa); el resto de pantallas puede seguir el
+mismo patrón cuando haga falta.
+
+## Cómo funciona el de la habitación
+
+- **Primera entrada en Casa**: la guía arranca sola una única vez. Se
+  puede saltar en cualquier paso y no vuelve a aparecer por su cuenta.
+- **Repetible**: el botón discreto «?» sobre la habitación la relanza
+  cuando se quiera.
+- **6 pasos**: la habitación → lo comprado en la Tienda llega al
+  Inventario → «Poner» → arrastrar → tocar para tamaño/girar/guardar →
+  Temas y Ambientes. Cada paso prepara la pantalla (abre o cierra la
+  hoja inferior, selecciona un objeto) para resaltar lo que toca.
+- **Pieza de práctica**: al empezar la guía por primera vez, si no hay
+  ningún objeto libre en el inventario, se deja una pieza sencilla
+  (helecho) para poder practicar «Poner» sin tener que comprar antes.
+  Se entrega una sola vez: la marca `tutorials.casaGift` se pone en el
+  primer inicio haya regalo o no, así repetir la guía nunca duplica la
+  pieza ni permite farmearla. Si aun así el inventario está vacío (por
+  ejemplo, al repetirla tras venderlo todo), el paso de «Poner» ofrece
+  **Ir a la tienda** en vez de bloquear.
+- **Al terminar o saltar**: la interfaz queda limpia (hojas cerradas,
+  nada seleccionado) y la guía queda marcada como vista en la partida
+  (`tutorials.casa`, migrado en `normalize()`; las partidas anteriores
+  la ven la primera vez que entren en Casa tras actualizar).
+- **Accesibilidad**: bocadillo con texto en vivo (`aria-live`), foco en
+  «Siguiente» al cambiar de paso, Tab atrapado en el bocadillo, Escape
+  salta la guía y `prefers-reduced-motion` quita las transiciones. El
+  bocadillo se coloca en el lado contrario al elemento resaltado para
+  no taparlo y cabe en 320 px.
+
+## Patrón para añadir otro tutorial
+
+1. **Estado** (`js/logic.js`): añadir su marca a `freshTutorials()`
+   (p. ej. `huerto: false`), sanearla en `normalize()` y marcarla con
+   `finishTutorial(state, 'huerto')`. Si la guía regala algo de
+   práctica, hacerlo en lógica pura con su propia marca de una sola
+   vez, como `startCasaTutorial()`, y probarlo en
+   `tests/logic.test.js`.
+2. **Pasos** (`js/app.js`): una función que devuelva la lista de pasos
+   `{ target, text }` (máximo 6, texto de una frase) y una función que
+   prepare la pantalla por paso, como `casaTutorialSteps()` y
+   `applyTutorialStep()`. El `target` es un selector del elemento a
+   resaltar; conviene marcarlo con `data-tutorial="…"` si no tiene un
+   selector estable.
+3. **Pintado**: reutilizar el overlay (`.tutorial`, `.tutorial-hole`,
+   `.tutorial-card` en `css/casa.css`) y el posicionado
+   (`positionTutorial()`): foco luminoso sobre el elemento y bocadillo
+   en el lado contrario. Solo un tutorial activo cada vez.
+4. **Entrada y salida**: arrancar solo la primera vez que se entra en
+   la pantalla (si su marca está a `false`), ofrecer repetirlo desde
+   un botón «?» discreto de esa pantalla, y al saltar/terminar dejar
+   la interfaz como estaba (sin hojas abiertas ni selecciones raras).
+5. **Reglas de siempre**: todo el texto en castellano, sin spoilers,
+   sin bloquear el juego (saltable siempre) y sin castigar: la guía
+   enseña, no examina.

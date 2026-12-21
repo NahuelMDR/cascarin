@@ -7,7 +7,10 @@
   let state = null, tab = 'inicio', selectedSeed = 'lechuga', neighbors = null, saveTimer = null;
   let createColor = 'menta', justHatched = false;
   const isRealSocial = () => { const st = S.status(); return st.configured && !!st.user; };
-  let casaSlot = 'pared', casaFilter = 'todo', selectedUid = null, preview = null, petPhrase = 0;
+  let casaFilter = 'todo', selectedUid = null, preview = null, petPhrase = 0;
+  let casaPanel = null, casaDetail = null, casaMore = false, moveMode = false;
+  let tiendaCat = 'hoy', tiendaDecorSlot = 'pared';
+  let tutorial = null, tutorialFocus = false, suppressRoomClickUntil = 0;
 
   function petSvg(pet, moodFace) {
     const c = D.COLORS.find(x => x.id === pet.color) || D.COLORS[0];
@@ -156,6 +159,7 @@
       (opts.newborn ? shellHalvesHtml(pet) : '') +
       '<div class="room-name">' + esc(pet.name || pet.petName) + '</div></div>' +
       (opts.poops ? '<div class="poops">' + '💩'.repeat(Math.min(4, opts.poops)) + '</div>' : '') +
+      (opts.barHtml || '') +
       '</div>';
   }
   const PET_PHRASES = ['¡Je, je! Eso hace cosquillas 💗', 'Prrr… qué a gusto.',
@@ -414,7 +418,12 @@
     return true;
   }
 
-  // ── Casa: habitación libre, inventario, catálogo, temas y postal ───────
+  // ── Casa simplificada ──────────────────────────────────────────────────
+  // La habitación manda: debajo solo hay 4 botones (Inventario, Temas,
+  // Ambientes, Carcasa) y cada uno abre su hoja inferior; abrir uno
+  // cierra el anterior. Comprar decoración vive en Tienda → Decoración
+  // y lo comprado llega al Inventario. El objeto seleccionado muestra
+  // una mini-barra pegada a él. Guía paso a paso: docs/TUTORIALES.md.
   function decorSwatch(d) {
     if (d.look && d.look.a) {
       return '<span class="decor-ic decor-swatch" style="background:linear-gradient(160deg,' +
@@ -425,214 +434,447 @@
   const SLOT_POS = { alfombra: { x: 50, y: 83, size: 'grande' }, cuadro: { x: 84, y: 24, size: 'mediano' },
     luz: { x: 50, y: 15, size: 'mediano' }, planta: { x: 14, y: 74, size: 'mediano' },
     mueble: { x: 84, y: 76, size: 'grande' } };
-  const FILTERS = [['todo', 'Todo'], ['mueble', 'Muebles'], ['luz', 'Luz'],
-    ['planta', 'Plantas'], ['cuadro', 'Cuadros'], ['alfombra', 'Alfombras']];
+  const CASA_PANELS = [['inventario', '🎒', 'Inventario'], ['temas', '🎨', 'Temas'],
+    ['ambientes', '💾', 'Ambientes'], ['carcasa', '🧸', 'Carcasa']];
+  const FILTERS = [['todo', 'Todo'], ['fondo', 'Fondo'], ['mueble', 'Muebles'],
+    ['luz', 'Luz'], ['planta', 'Plantas'], ['cuadro', 'Cuadros'], ['alfombra', 'Alfombras']];
   function selectedPlaced() {
     return state.home.placed.find(o => o.uid === selectedUid) || null;
   }
-  function selectedControlsHtml() {
+  // Mini-barra flotante pegada al objeto seleccionado: lo imprescindible
+  // delante (Mover, Tamaño, Girar, Guardar) y el resto en «Más».
+  function placedBarHtml() {
     const o = selectedPlaced();
-    if (!o) return '<p class="muted room-hint">Toca un objeto para seleccionarlo y arrástralo ' +
-      'donde quieras; o selecciónalo y toca el sitio donde soltarlo.</p>';
+    if (!o || preview) return '';
     const d = decorOf(o.decorId);
-    const sizeBtn = (size, label) => '<button class="btn small' + (o.size === size ? ' primary' : '') +
-      '" data-placed-size="' + size + '">' + label + '</button>';
-    return '<div class="placed-controls"><strong>' + esc(d.name) + '</strong>' +
-      '<div class="row">' +
-      '<button class="btn small" data-placed-action="front">Al frente</button>' +
-      '<button class="btn small" data-placed-action="back">Atrás</button>' +
-      '<button class="btn small" data-placed-action="flip">Espejo</button>' +
-      sizeBtn('pequeno', 'Peq.') + sizeBtn('mediano', 'Med.') + sizeBtn('grande', 'Grande') +
-      '<button class="btn small" data-placed-action="remove">Retirar</button>' +
-      '</div></div>';
+    const sizeBtn = (size, label) => '<button type="button" class="placed-bar-btn' +
+      (o.size === size ? ' active' : '') + '" data-placed-size="' + size + '">' + label + '</button>';
+    return '<div class="placed-bar' + (o.y < 32 ? ' below' : '') + '" role="toolbar" ' +
+      'aria-label="Controles de ' + esc(d.name) + '" style="left:clamp(' +
+      'calc(var(--bar-w) / 2 + 5px),' + o.x +
+      '%,calc(100% - var(--bar-w) / 2 - 5px));top:' + o.y + '%">' +
+      '<div class="placed-bar-row">' +
+      '<button type="button" class="placed-bar-btn' + (moveMode ? ' active' : '') +
+      '" data-placed-action="move"><span aria-hidden="true">✋</span>Mover</button>' +
+      '<button type="button" class="placed-bar-btn" data-placed-action="size">' +
+      '<span aria-hidden="true">⤢</span>Tamaño</button>' +
+      '<button type="button" class="placed-bar-btn" data-placed-action="flip">' +
+      '<span aria-hidden="true">🔄</span>Girar</button>' +
+      '<button type="button" class="placed-bar-btn" data-placed-action="remove">' +
+      '<span aria-hidden="true">📦</span>Guardar</button>' +
+      '<button type="button" class="placed-bar-btn" data-placed-action="more" aria-expanded="' +
+      casaMore + '"><span aria-hidden="true">⋯</span>Más</button></div>' +
+      (casaMore
+        ? '<div class="placed-bar-row placed-bar-more"><span class="placed-bar-name">' +
+          esc(d.name) + '</span>' +
+          '<button type="button" class="placed-bar-btn" data-placed-action="front">Frente</button>' +
+          '<button type="button" class="placed-bar-btn" data-placed-action="back">Atrás</button>' +
+          sizeBtn('pequeno', 'Peq.') + sizeBtn('mediano', 'Med.') + sizeBtn('grande', 'Grande') +
+          '</div>'
+        : '') +
+      '</div>';
   }
-  function inventoryCardHtml() {
-    const home = state.home;
-    const entries = Object.entries(home.inventory).filter(([, qty]) => qty > 0)
+  function inventoryEntries() {
+    return Object.entries(state.home.inventory).filter(([, qty]) => qty > 0)
       .map(([id, qty]) => ({ d: decorOf(id), qty }))
-      .filter(({ d }) => casaFilter === 'todo' || d.slot === casaFilter)
+      .filter(({ d }) => casaFilter === 'todo' ||
+        (casaFilter === 'fondo' ? L.BACKGROUND_SLOTS.includes(d.slot) : d.slot === casaFilter))
       .sort((a, b) => a.d.name.localeCompare(b.d.name, 'es'));
-    const giftables = L.giftableItems(state).filter(i => i.kind !== 'decor');
-    let html = '<div class="card"><h2>🎒 Mi inventario de casa</h2>' +
-      '<p class="muted">Lo que compras va aquí. Pulsa «Poner» y colócalo donde quieras; ' +
-      'puedes venderlo o regalárselo a un amigo.</p>' +
-      '<div class="slot-tabs" role="tablist" aria-label="Filtrar inventario">' +
-      FILTERS.map(([id, label]) => '<button class="slot-tab' + (casaFilter === id ? ' active' : '') +
-        '" data-filter="' + id + '" role="tab" aria-selected="' + (casaFilter === id) + '">' +
-        label + '</button>').join('') + '</div>';
+  }
+  function inventorySheetHtml() {
+    if (casaDetail && L.inventoryCount(state, casaDetail) < 1) casaDetail = null;
+    if (casaDetail) {
+      const d = decorOf(casaDetail), qty = L.inventoryCount(state, d.id);
+      const placed = L.placedCount(state, d.id);
+      return '<button type="button" class="btn small ghost sheet-back" data-casa-detail-back>' +
+        '← Inventario</button>' +
+        '<div class="sheet-detail">' + decorSwatch(d) +
+        '<div class="sheet-detail-info"><strong>' + esc(d.name) + '</strong>' +
+        '<div class="muted">Tienes × ' + qty + ' en el inventario' +
+        (placed ? ' · ' + placed + ' puestas' : '') +
+        (L.BACKGROUND_SLOTS.includes(d.slot)
+          ? (state.home.slots[d.slot] === d.id ? ' · fondo puesto' : ' · es del fondo')
+          : '') + '</div></div></div>' +
+        '<div class="sheet-actions">' +
+        '<button type="button" class="btn primary" data-place-decor="' + d.id + '">Poner</button>' +
+        '<button type="button" class="btn" data-preview-decor="' + d.id + '">Vista previa</button>' +
+        (d.price > 0
+          ? '<button type="button" class="btn" data-gift-item="decor:' + d.id + '">Regalar</button>' +
+            '<button type="button" class="btn" data-sell-decor="' + d.id + '">Vender · 🪙 ' +
+            d.sell + '</button>'
+          : '<span class="badge">Pieza inicial</span>') +
+        '</div>';
+    }
+    const entries = inventoryEntries();
+    const firstFree = entries.find(({ d }) => !L.BACKGROUND_SLOTS.includes(d.slot));
+    let html = '<div class="slot-tabs" role="tablist" aria-label="Filtrar inventario">' +
+      FILTERS.map(([id, label]) => '<button type="button" class="slot-tab' +
+        (casaFilter === id ? ' active' : '') + '" data-filter="' + id + '" role="tab" ' +
+        'aria-selected="' + (casaFilter === id) + '">' + label + '</button>').join('') + '</div>';
     html += entries.length
       ? '<div class="inventory-grid">' + entries.map(({ d, qty }) =>
-          '<div class="inventory-card" data-inventory="' + d.id + '">' + decorSwatch(d) +
+          '<div class="inventory-card" data-inventory="' + d.id + '" data-inventory-detail="' +
+          d.id + '" role="button" tabindex="0" aria-label="Ver detalle de ' + esc(d.name) + '">' +
+          decorSwatch(d) +
           '<div class="decor-name">' + esc(d.name) + '</div>' +
-          '<div class="decor-meta">× ' + qty + ' en inventario' +
-          (L.placedCount(state, d.id) ? ' · ' + L.placedCount(state, d.id) + ' puestas' : '') +
-          '</div><div class="row">' +
-          '<button class="btn small primary" data-place-decor="' + d.id + '">Poner</button>' +
-          (d.price > 0
-            ? '<button class="btn small" data-sell-decor="' + d.id + '">Vender · 🪙 ' + d.sell + '</button>' +
-              '<button class="btn small" data-gift-item="decor:' + d.id + '">Regalar</button>'
-            : '<span class="badge">Inicial</span>') +
-          '</div></div>').join('') + '</div>'
-      : '<p class="muted">No tienes nada de este tipo en el inventario. Compra algo abajo o en la Tienda.</p>';
+          '<div class="decor-meta">× ' + qty + '</div>' +
+          '<button type="button" class="btn small primary" data-place-decor="' + d.id + '"' +
+          (firstFree && firstFree.d.id === d.id ? ' data-tutorial="poner"' : '') +
+          '>Poner</button></div>').join('') + '</div>'
+      : '<p class="muted">Aquí no hay nada de este tipo todavía.</p>' +
+        '<button type="button" class="btn primary" data-go-shop-decor>Ir a la tienda</button>';
+    const giftables = L.giftableItems(state).filter(i => i.kind !== 'decor');
     if (giftables.length) {
-      html += '<h3>🌱 Semillas y comida para regalar</h3><div class="giftable-list">' +
+      html += '<h3>🌱 Para regalar</h3><div class="giftable-list">' +
         giftables.map(i => '<div class="giftable-row"><span>' + i.icon + ' ' + esc(i.name) +
-          ' × ' + i.qty + '</span><button class="btn small" data-gift-item="' +
+          ' × ' + i.qty + '</span><button type="button" class="btn small" data-gift-item="' +
           i.kind + ':' + i.itemId + '">Regalar</button></div>').join('') + '</div>';
     }
-    return html + '</div>';
+    return html;
   }
-  function catalogCardHtml() {
+  function themePreviewHtml(th) {
+    const wall = decorOf(th.slots.pared), floor = decorOf(th.slots.suelo);
+    const icons = L.FREE_SLOTS.map(slot => decorOf(th.slots[slot]).icon).join(' ');
+    return '<span class="theme-preview" aria-hidden="true" style="background:linear-gradient(180deg,' +
+      (wall.look.a || '#fff6dd') + ' 0 68%,' + (floor.look.a || '#eec39a') + ' 68% 100%)">' +
+      '<span>' + icons + '</span></span>';
+  }
+  function temasSheetHtml() {
     const home = state.home;
-    return '<div class="card"><h2>🛋️ Comprar para mi casa</h2>' +
-      '<p class="muted">Al comprar, la pieza va a tu inventario (nunca se coloca sola) ' +
-      'y puedes comprar varias iguales. El fondo se elige en Pared, Suelo y Ventana.</p>' +
-      '<div class="slot-tabs" role="tablist" aria-label="Tipos de decoración">' +
-      D.HOME_SLOTS.map(s => '<button class="slot-tab' + (casaSlot === s.id ? ' active' : '') +
-        '" data-slot="' + s.id + '" role="tab" aria-selected="' + (casaSlot === s.id) + '">' +
-        s.icon + ' ' + s.name + '</button>').join('') + '</div>' +
-      '<div class="decor-grid">' +
-      D.DECOR.filter(d => d.slot === casaSlot).map(d => {
-        const inInventory = L.inventoryCount(state, d.id);
-        const placed = L.placedCount(state, d.id);
-        const total = inInventory + placed;
-        const isBackground = L.BACKGROUND_SLOTS.includes(d.slot);
-        const current = isBackground && home.slots[d.slot] === d.id;
-        const previewing = preview && preview.decorId === d.id;
-        return '<div class="decor-card' + (current ? ' selected' : '') +
-          (total ? ' owned' : '') + (previewing ? ' previewing' : '') +
-          '" data-decor="' + d.id + '">' + decorSwatch(d) +
-          '<div class="decor-name">' + esc(d.name) + '</div>' +
-          '<div class="decor-meta">Tienes ' + total +
-          (total ? ' (' + inInventory + ' en inventario' +
-            (placed ? ', ' + placed + ' puestas' : '') + ')' : '') +
-          (current ? ' · fondo puesto' : '') + '</div><div class="row">' +
-          '<button class="btn small" data-preview-decor="' + d.id + '">Vista previa</button>' +
-          (inInventory > 0 && !current
-            ? '<button class="btn small primary" data-apply-decor="' + d.id + '">Poner</button>' : '') +
-          (d.price > 0
-            ? '<button class="btn small primary" data-buy-decor="' + d.id + '">Comprar · 🪙 ' +
-              d.price + '</button>'
-            : '<span class="badge">Inicial</span>') +
-          '</div></div>';
-      }).join('') + '</div></div>';
+    return '<div class="sheet-cards">' + D.THEMES.map(th => {
+      const missing = L.themeMissing(state, th.id);
+      const price = L.themePrice(state, th.id);
+      const applied = L.BACKGROUND_SLOTS.every(slot => home.slots[slot] === th.slots[slot]) &&
+        L.FREE_SLOTS.every(slot => L.placedCount(state, th.slots[slot]) === 1) &&
+        home.placed.length === L.FREE_SLOTS.length;
+      return '<div class="theme-card' + (applied ? ' selected' : '') + '" data-theme="' + th.id + '">' +
+        themePreviewHtml(th) +
+        '<div class="decor-name">' + th.icon + ' ' + esc(th.name) + '</div>' +
+        '<div class="decor-meta">' + (applied ? 'Puesto ahora'
+          : missing.length ? 'Te faltan ' + missing.length + ' piezas · lote 🪙 ' + price
+          : 'Ya tienes todas las piezas') + '</div>' +
+        '<div class="row">' +
+        '<button type="button" class="btn small" data-preview-theme="' + th.id +
+        '" aria-label="Vista previa de ' + esc(th.name) + '">👁 Ver</button>' +
+        (applied ? '<span class="badge">Puesto</span>'
+          : '<button type="button" class="btn small primary" data-apply-theme="' + th.id + '">' +
+            (missing.length ? 'Comprar y colocar · 🪙 ' + price : 'Colocar el conjunto') +
+            '</button>') +
+        '</div>' +
+        (missing.length && !applied
+          ? '<button type="button" class="sheet-link" data-buy-theme="' + th.id +
+            '">Solo comprar el lote · 🪙 ' + price + '</button>'
+          : '') +
+        '</div>';
+    }).join('') + '</div>';
+  }
+  function ambientesSheetHtml() {
+    const home = state.home, pet = state.pet;
+    let html = [0, 1, 2].map(i => {
+      const amb = home.ambients[i];
+      const active = home.activeAmbient === i;
+      const wall = amb ? decorOf(amb.slots.pared) : null;
+      const floor = amb ? decorOf(amb.slots.suelo) : null;
+      const icons = amb ? (amb.placed || []).map(o => decorOf(o.decorId).icon).join(' ') : '';
+      return '<div class="ambient-card' + (active ? ' selected' : '') + '">' +
+        '<span class="theme-preview" aria-hidden="true"' +
+        (amb ? ' style="background:linear-gradient(180deg,' + (wall.look.a || '#fff6dd') +
+          ' 0 68%,' + (floor.look.a || '#eec39a') + ' 68% 100%)"' : '') +
+        '><span>' + (amb ? icons : '· · ·') + '</span></span>' +
+        '<div class="ambient-info"><strong>Ambiente ' + (i + 1) + '</strong>' +
+        (active ? ' <span class="badge">Actual</span>' : '') +
+        '<div class="muted">' + (amb ? 'Guardado' : 'Vacío') + '</div></div>' +
+        '<div class="ambient-actions">' +
+        '<button type="button" class="btn small" data-save-ambient="' + (i + 1) + '">Guardar</button>' +
+        '<button type="button" class="btn small primary" data-load-ambient="' + (i + 1) + '"' +
+        (amb ? '' : ' disabled') + '>Cargar</button></div></div>';
+    }).join('');
+    html += '<h3>💌 Postal de mi rincón</h3>' +
+      '<div class="postal-row"><span class="muted">Comparte tu rincón y tu código ' +
+      '<strong>' + esc(state.social.friendCode) + '</strong></span>' +
+      '<div class="row"><button type="button" class="btn small primary" id="postal-download">' +
+      'Descargar postal</button>' +
+      '<button type="button" class="btn small" id="postal-copy">Copiar código</button></div></div>' +
+      '<p class="muted sheet-note">Al cargar un ambiente, lo puesto vuelve a tu inventario: ' +
+      'nada se pierde. ' + esc(pet.name) + ' se queda tan a gusto.</p>';
+    return html;
+  }
+  function carcasaSheetHtml() {
+    const sh = state.shell;
+    const sample = (pattern, label, price, owned, selected, attr) =>
+      '<button type="button" class="shell-sample' + (selected ? ' selected' : '') +
+      '" data-pattern="' + pattern + '" ' + attr + ' aria-pressed="' + selected +
+      '" aria-label="Dibujo ' + esc(label) + (owned ? '' : ', cuesta ' + price + ' monedas') + '">' +
+      '<span class="shell-sample-name">' + esc(label) + '</span>' +
+      (owned ? '' : '<span class="shell-sample-price">🪙 ' + price + '</span>') + '</button>';
+    return '<h3>Color</h3><div class="create-colors shell-colors">' +
+      D.SHELL_COLORS.map(c => '<button type="button" class="color-dot' +
+        (sh.color === c.id ? ' selected' : '') + '" data-shell-color="' + c.id +
+        '" title="' + c.name + '" aria-label="Carcasa ' + c.name + '" aria-pressed="' +
+        (sh.color === c.id) + '" style="background:linear-gradient(150deg,' + c.a + ',' +
+        c.b + ')"></button>').join('') + '</div>' +
+      '<h3>Dibujo</h3><div class="shell-samples">' +
+      D.SHELL_PATTERNS.map(pt => sample(pt.id, pt.name, pt.price,
+        sh.ownedPatterns.includes(pt.id), sh.pattern === pt.id,
+        'data-shell-pattern="' + pt.id + '"')).join('') + '</div>' +
+      '<h3>Pegatina</h3><div class="shell-stickers">' +
+      '<button type="button" class="shell-sticker-btn' + (!sh.sticker ? ' selected' : '') +
+      '" data-shell-sticker="" aria-pressed="' + !sh.sticker + '">Sin pegatina</button>' +
+      D.SHELL_STICKERS.map(st => {
+        const owned = sh.ownedStickers.includes(st.id);
+        return '<button type="button" class="shell-sticker-btn' +
+          (sh.sticker === st.id ? ' selected' : '') + '" data-shell-sticker="' + st.id +
+          '" aria-pressed="' + (sh.sticker === st.id) + '" aria-label="Pegatina ' + esc(st.name) +
+          (owned ? '' : ', cuesta ' + st.price + ' monedas') + '">' +
+          '<span aria-hidden="true">' + st.icon + '</span>' +
+          (owned ? '' : '<small>🪙 ' + st.price + '</small>') + '</button>';
+      }).join('') + '</div>' +
+      '<p><label class="switch"><input type="checkbox" id="shell-visible"' +
+      (sh.visible !== false ? ' checked' : '') + '> Mostrar la carcasa</label></p>';
+  }
+  function casaSheetHtml() {
+    if (!casaPanel) return '';
+    const panel = CASA_PANELS.find(([id]) => id === casaPanel);
+    const body = casaPanel === 'inventario' ? inventorySheetHtml()
+      : casaPanel === 'temas' ? temasSheetHtml()
+      : casaPanel === 'ambientes' ? ambientesSheetHtml()
+      : carcasaSheetHtml();
+    return '<section class="casa-sheet" role="dialog" aria-label="' + panel[2] + '">' +
+      '<div class="casa-sheet-head"><h2>' + panel[1] + ' ' + panel[2] + '</h2>' +
+      '<button type="button" class="btn small ghost" data-casa-close aria-label="Cerrar ' +
+      panel[2] + '">✕ Cerrar</button></div>' +
+      '<nav class="casa-sheet-nav" aria-label="Cambiar de panel">' +
+      CASA_PANELS.map(([id, icon, label]) =>
+        '<button type="button" class="casa-sheet-tab' + (casaPanel === id ? ' active' : '') +
+        '" data-casa-panel="' + id + '" aria-pressed="' + (casaPanel === id) + '">' +
+        '<span aria-hidden="true">' + icon + '</span>' + label + '</button>').join('') +
+      '</nav>' +
+      '<div class="casa-sheet-body">' + body + '</div></section>';
+  }
+  // ── Tutorial guiado de la habitación ───────────────────────────────────
+  // Patrón reutilizable documentado en docs/TUTORIALES.md: pasos con
+  // texto corto y selector a resaltar; cada paso prepara la pantalla
+  // (abre/cierra hojas, selecciona) y al saltar o terminar la interfaz
+  // queda limpia y la guía no reaparece sola.
+  function casaTutorialSteps() {
+    const name = state.pet.name;
+    const hasFree = Object.entries(state.home.inventory)
+      .some(([id, qty]) => qty > 0 && !L.BACKGROUND_SLOTS.includes(decorOf(id).slot));
+    const gift = tutorial && tutorial.giftedName
+      ? ' Te he dejado ' + tutorial.giftedName + ' para practicar.' : '';
+    return [
+      { target: '[data-tutorial="habitacion"]',
+        text: 'Esta es la habitación de ' + name + '. Tócalo para saludarlo.' },
+      { target: '[data-casa-panel="inventario"]',
+        text: 'Lo que compras en la Tienda llega a tu Inventario.' + gift },
+      hasFree
+        ? { target: '[data-tutorial="poner"]',
+            text: 'Con «Poner» el objeto aparece en la habitación.' }
+        : { target: '[data-casa-panel="inventario"]', action: 'tienda',
+            text: 'Tu inventario está vacío: compra una pieza en la Tienda y vendrá aquí.' },
+      { target: '.placed-item.selected',
+        text: 'Arrastra cada objeto con el dedo para moverlo donde quieras.' },
+      { target: '.placed-bar',
+        text: 'Al tocar un objeto puedes cambiar su tamaño, girarlo o guardarlo.' },
+      { target: '[data-casa-panel="temas"]',
+        text: 'En Temas y Ambientes cambias el aspecto y guardas tus rincones.' }
+    ];
+  }
+  function applyTutorialStep() {
+    if (!tutorial) return;
+    const step = tutorial.step;
+    casaDetail = null; casaMore = false; moveMode = false;
+    if (step === 2) { casaPanel = 'inventario'; casaFilter = 'todo'; selectedUid = null; }
+    else if (step === 3 || step === 4) {
+      casaPanel = null;
+      const placed = state.home.placed.find(o => decorOf(o.decorId).slot !== 'alfombra') ||
+        state.home.placed[0];
+      selectedUid = placed ? placed.uid : null;
+    } else { casaPanel = null; selectedUid = null; }
+    tutorialFocus = true;
+  }
+  function startCasaTutorial() {
+    preview = null;
+    const gift = L.startCasaTutorial(state);
+    tutorial = { step: 0,
+      giftedName: gift.gifted ? 'un ' + decorOf(gift.itemId).name.toLowerCase() : null };
+    applyTutorialStep();
+    save();
+  }
+  function endCasaTutorial(message) {
+    L.finishTutorial(state, 'casa');
+    tutorial = null; casaPanel = null; casaDetail = null;
+    selectedUid = null; casaMore = false; moveMode = false;
+    save(); render();
+    if (message) toast([message]);
+    const help = document.querySelector('[data-casa-help]');
+    if (help) help.focus({ preventScroll: true });
+  }
+  function tutorialHtml() {
+    if (!tutorial) return '';
+    const steps = casaTutorialSteps();
+    const step = steps[Math.min(tutorial.step, steps.length - 1)];
+    const last = tutorial.step >= steps.length - 1;
+    return '<div class="tutorial" role="dialog" aria-modal="true" ' +
+      'aria-label="Tutorial de la habitación">' +
+      '<div class="tutorial-hole" aria-hidden="true" hidden></div>' +
+      '<div class="tutorial-card">' +
+      '<div class="tutorial-count">Paso ' + (tutorial.step + 1) + ' de ' + steps.length + '</div>' +
+      '<p aria-live="polite">' + esc(step.text) + '</p>' +
+      '<div class="tutorial-actions">' +
+      (step.action === 'tienda'
+        ? '<button type="button" class="btn" data-tutorial-shop>Ir a la tienda</button>' : '') +
+      '<button type="button" class="btn ghost" data-tutorial-skip>Saltar</button>' +
+      '<button type="button" class="btn primary" data-tutorial-next>' +
+      (last ? 'Terminar' : 'Siguiente') + '</button>' +
+      '</div></div></div>';
+  }
+  // Coloca el foco luminoso sobre el elemento del paso y el bocadillo en
+  // el lado contrario para no taparlo. Sin medidas (o elemento ausente)
+  // el bocadillo queda abajo y no se oscurece nada raro.
+  function positionTutorial(el) {
+    if (!tutorial) return;
+    const steps = casaTutorialSteps();
+    const step = steps[Math.min(tutorial.step, steps.length - 1)];
+    const overlay = el.querySelector('.tutorial');
+    if (!overlay) return;
+    const hole = overlay.querySelector('.tutorial-hole');
+    const card = overlay.querySelector('.tutorial-card');
+    const target = el.querySelector(step.target);
+    const rect = target && target.getBoundingClientRect
+      ? target.getBoundingClientRect() : null;
+    if (rect && rect.width > 0 && rect.height > 0) {
+      const pad = 6;
+      hole.hidden = false;
+      hole.style.left = Math.max(2, rect.left - pad) + 'px';
+      hole.style.top = Math.max(2, rect.top - pad) + 'px';
+      hole.style.width = Math.min(window.innerWidth - 4, rect.width + pad * 2) + 'px';
+      hole.style.height = Math.min(window.innerHeight - 4, rect.height + pad * 2) + 'px';
+      card.classList.toggle('tutorial-card-top',
+        rect.top + rect.height / 2 > window.innerHeight * 0.52);
+    } else {
+      hole.hidden = true;
+      card.classList.remove('tutorial-card-top');
+    }
+    if (tutorialFocus) {
+      tutorialFocus = false;
+      const next = overlay.querySelector('[data-tutorial-next]');
+      if (next) next.focus({ preventScroll: true });
+    }
   }
   function renderCasa(el) {
     if (needPet(el)) return;
     const pet = state.pet, home = state.home;
     if (selectedUid && !selectedPlaced()) selectedUid = null;
+    // Primera entrada: guía automática una sola vez (saltable).
+    if (!tutorial && state.tutorials && !state.tutorials.casa && !preview) {
+      startCasaTutorial();
+    }
     const roomHome = preview ? preview.home : home;
-    let html = '<div class="card"><h2>🛋️ Mi habitación</h2>' +
-      '<p class="muted">Decórala a tu manera: pon los objetos donde quieras. ' +
-      'Toca a ' + esc(pet.name) + ' para saludarlo.</p>' +
+    let html = '<div class="casa-room-wrap" data-tutorial="habitacion">' +
       shellFrameHtml(roomHtml(pet, L.mood(state).face,
         preview ? 'Así quedaría: ' + preview.label : '¡Este es mi rincón!',
-        roomHome, { touchable: true, editable: !preview }), state.shell);
+        roomHome, { touchable: true, editable: !preview, barHtml: placedBarHtml() }),
+        state.shell) +
+      '<button type="button" class="casa-help" data-casa-help ' +
+      'aria-label="Ayuda: ver el tutorial de la habitación">?</button></div>';
     if (preview) {
       html += '<div class="preview-bar row"><strong>Vista previa:</strong> ' + esc(preview.label) +
-        ' <button class="btn small primary" id="preview-apply">' + esc(preview.applyLabel) + '</button>' +
-        ' <button class="btn small" id="preview-cancel">Cancelar</button></div>';
-    } else {
-      html += selectedControlsHtml();
+        ' <button type="button" class="btn small primary" id="preview-apply">' +
+        esc(preview.applyLabel) + '</button>' +
+        ' <button type="button" class="btn small" id="preview-cancel">Cancelar</button></div>';
     }
-    html += '</div>' + inventoryCardHtml() + catalogCardHtml();
-    // Temas completos
-    html += '<div class="card"><h2>🎨 Temas completos</h2>' +
-      '<p class="muted">Compra el lote de piezas que te faltan con un 20% de descuento ' +
-      '(van a tu inventario) y luego coloca el conjunto de una vez, o pieza a pieza.</p>' +
-      '<div class="grid">' + D.THEMES.map(th => {
-        const missing = L.themeMissing(state, th.id);
-        const price = L.themePrice(state, th.id);
-        const applied = L.BACKGROUND_SLOTS.every(slot => home.slots[slot] === th.slots[slot]) &&
-          L.FREE_SLOTS.every(slot => L.placedCount(state, th.slots[slot]) === 1) &&
-          home.placed.length === L.FREE_SLOTS.length;
-        return '<div class="theme-card' + (applied ? ' selected' : '') + '" data-theme="' + th.id + '">' +
-          '<div class="spread"><strong>' + th.icon + ' ' + esc(th.name) + '</strong>' +
-          (applied ? '<span class="badge">Puesto</span>'
-            : '<span class="badge">' + (price ? 'Lote 🪙 ' + price : 'Ya lo tienes todo') + '</span>') +
-          '</div><div class="muted">' + esc(th.desc) +
-          (missing.length ? ' Te faltan ' + missing.length + ' piezas.' : ' Tienes todas las piezas.') +
-          '</div><div class="row">' +
-          '<button class="btn small" data-preview-theme="' + th.id + '">Vista previa</button>' +
-          (missing.length
-            ? '<button class="btn small" data-buy-theme="' + th.id + '">Comprar lote · 🪙 ' + price + '</button>'
-            : '') +
-          (applied ? '' : '<button class="btn small primary" data-apply-theme="' + th.id +
-            '">Colocar el conjunto</button>') +
-          '</div></div>';
-      }).join('') + '</div></div>';
-    // Ambientes guardados
-    html += '<div class="card"><h2>💾 Ambientes guardados</h2>' +
-      '<p class="muted">Guarda cómo está tu habitación (fondo y objetos) y vuelve a ese ' +
-      'ambiente cuando quieras. Al cargar, lo puesto vuelve a tu inventario: nada se pierde.</p>' +
-      [0, 1, 2].map(i => {
-        const amb = home.ambients[i];
-        const active = home.activeAmbient === i;
-        const icons = amb
-          ? L.BACKGROUND_SLOTS.map(slot => decorOf(amb.slots[slot]).icon).join(' ') + ' ' +
-            (amb.placed || []).map(o => decorOf(o.decorId).icon).join(' ')
-          : 'Vacío';
-        return '<div class="ambient-row spread"><div><strong>Ambiente ' + (i + 1) + '</strong>' +
-          (active ? ' <span class="badge">Actual</span>' : '') +
-          '<div class="muted">' + (amb ? 'Guardado: ' + icons : 'Vacío') +
-          '</div></div><div class="row">' +
-          '<button class="btn small" data-save-ambient="' + (i + 1) + '">Guardar aquí</button>' +
-          '<button class="btn small primary" data-load-ambient="' + (i + 1) + '"' +
-          (amb ? '' : ' disabled') + '>Cargar</button></div></div>';
-      }).join('') + '</div>';
-    // Carcasa de juguete
-    const sh = state.shell;
-    html += '<div class="card"><h2>🧸 Carcasa de juguete</h2>' +
-      '<p class="muted">El marco de tu escena, a tu gusto. Puedes ocultarlo si prefieres la escena limpia.</p>' +
-      '<h3>Color</h3><div class="create-colors">' +
-      D.SHELL_COLORS.map(c => '<button class="color-dot' + (sh.color === c.id ? ' selected' : '') +
-        '" data-shell-color="' + c.id + '" title="' + c.name + '" aria-label="Carcasa ' + c.name +
-        '" style="background:linear-gradient(150deg,' + c.a + ',' + c.b + ')"></button>').join('') +
-      '</div><h3>Dibujo</h3><div class="row">' +
-      D.SHELL_PATTERNS.map(pt => {
-        const owned = sh.ownedPatterns.includes(pt.id);
-        return '<button class="btn small' + (sh.pattern === pt.id ? ' primary' : '') +
-          '" data-shell-pattern="' + pt.id + '">' + pt.name +
-          (owned ? '' : ' · 🪙 ' + pt.price) + '</button>';
-      }).join('') + '</div><h3>Pegatina</h3><div class="row">' +
-      '<button class="btn small' + (!sh.sticker ? ' primary' : '') +
-      '" data-shell-sticker="">Sin pegatina</button>' +
-      D.SHELL_STICKERS.map(st => {
-        const owned = sh.ownedStickers.includes(st.id);
-        return '<button class="btn small' + (sh.sticker === st.id ? ' primary' : '') +
-          '" data-shell-sticker="' + st.id + '">' + st.icon + ' ' + st.name +
-          (owned ? '' : ' · 🪙 ' + st.price) + '</button>';
-      }).join('') + '</div>' +
-      '<p><label class="switch"><input type="checkbox" id="shell-visible"' +
-      (sh.visible !== false ? ' checked' : '') + '> Mostrar la carcasa</label></p></div>';
-    // Postal compartible
-    html += '<div class="card"><h2>💌 Postal de mi rincón</h2>' +
-      '<div class="postal-card"><div class="spread"><strong>' + esc(pet.name) + '</strong>' +
-      '<span class="badge">' + esc(state.social.friendCode) + '</span></div>' +
-      '<div class="muted">Mi rincón en Cascarín · ' +
-      L.BACKGROUND_SLOTS.map(slot => decorOf(home.slots[slot]).icon).join(' ') + ' ' +
-      home.placed.map(o => decorOf(o.decorId).icon).join(' ') + '</div>' +
-      '<div class="muted">Añádeme con mi código de amigo y ven a visitarme.</div></div>' +
-      '<div class="row" style="margin-top:10px">' +
-      '<button class="btn small primary" id="postal-download">Descargar postal</button>' +
-      '<button class="btn small" id="postal-copy">Copiar código</button></div></div>';
+    html += '<nav class="casa-actions" aria-label="Decorar la habitación">' +
+      CASA_PANELS.map(([id, icon, label]) =>
+        '<button type="button" class="casa-action' + (casaPanel === id ? ' active' : '') +
+        '" data-casa-panel="' + id + '" aria-pressed="' + (casaPanel === id) + '">' +
+        '<span aria-hidden="true">' + icon + '</span>' + label + '</button>').join('') +
+      '</nav>';
+    if (moveMode && selectedPlaced()) {
+      html += '<p class="casa-hint" aria-live="polite">Toca el sitio donde soltarlo, ' +
+        'o arrástralo con el dedo.</p>';
+    }
+    html += casaSheetHtml() + tutorialHtml();
     el.innerHTML = html;
     bindPetTouch(el);
     bindRoomDrag(el);
+    positionTutorial(el);
+    // Tutorial
+    const tNext = el.querySelector('[data-tutorial-next]');
+    if (tNext) tNext.addEventListener('click', () => {
+      if (tutorial.step >= casaTutorialSteps().length - 1) {
+        endCasaTutorial('¡Ya está! Tu habitación, a tu manera 🛋️');
+      } else {
+        tutorial.step++; applyTutorialStep(); render();
+      }
+    });
+    const tSkip = el.querySelector('[data-tutorial-skip]');
+    if (tSkip) tSkip.addEventListener('click', () => endCasaTutorial(null));
+    const tShop = el.querySelector('[data-tutorial-shop]');
+    if (tShop) tShop.addEventListener('click', () => {
+      L.finishTutorial(state, 'casa');
+      tutorial = null; casaPanel = null; selectedUid = null; moveMode = false;
+      tiendaCat = 'decoracion'; save(); setTab('tienda');
+    });
+    const tCard = el.querySelector('.tutorial-card');
+    if (tCard) tCard.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const buttons = Array.from(tCard.querySelectorAll('button'));
+      if (!buttons.length) return;
+      const first = buttons[0], lastBtn = buttons[buttons.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault(); lastBtn.focus();
+      } else if (!e.shiftKey && document.activeElement === lastBtn) {
+        e.preventDefault(); first.focus();
+      }
+    });
+    // Botones principales y hojas
+    el.querySelectorAll('[data-casa-panel]').forEach(b => b.addEventListener('click', () => {
+      casaPanel = casaPanel === b.dataset.casaPanel ? null : b.dataset.casaPanel;
+      casaDetail = null;
+      render();
+      const close = document.querySelector('[data-casa-close]');
+      if (close) close.focus({ preventScroll: true });
+    }));
+    const closeBtn = el.querySelector('[data-casa-close]');
+    if (closeBtn) closeBtn.addEventListener('click', () => {
+      casaPanel = null; casaDetail = null; render();
+    });
+    const helpBtn = el.querySelector('[data-casa-help]');
+    if (helpBtn) helpBtn.addEventListener('click', () => { startCasaTutorial(); render(); });
+    const goShop = el.querySelector('[data-go-shop-decor]');
+    if (goShop) goShop.addEventListener('click', () => {
+      casaPanel = null; tiendaCat = 'decoracion'; setTab('tienda');
+    });
     el.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => {
       casaFilter = b.dataset.filter; render();
     }));
-    el.querySelectorAll('.slot-tab[data-slot]').forEach(b => b.addEventListener('click', () => {
-      casaSlot = b.dataset.slot; render();
-    }));
+    el.querySelectorAll('[data-inventory-detail]').forEach(card => {
+      const open = () => { casaDetail = card.dataset.inventoryDetail; render(); };
+      card.addEventListener('click', e => {
+        if (e.target.closest('button')) return;
+        open();
+      });
+      card.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+      });
+    });
+    const backBtn = el.querySelector('[data-casa-detail-back]');
+    if (backBtn) backBtn.addEventListener('click', () => { casaDetail = null; render(); });
     el.querySelectorAll('[data-place-decor]').forEach(b => b.addEventListener('click', () => {
       const d = decorOf(b.dataset.placeDecor);
       const result = L.BACKGROUND_SLOTS.includes(d.slot)
         ? L.applyDecor(state, d.slot, d.id, Date.now())
         : L.placeDecor(state, d.id, Date.now());
-      if (result.ok && result.placed) selectedUid = result.placed.uid;
+      if (result.ok) {
+        casaPanel = null; casaDetail = null; casaMore = false; moveMode = false;
+        selectedUid = result.placed ? result.placed.uid : null;
+      }
       act(result);
-      if (result.ok) window.scrollTo(0, 0);
+      if (result.ok && result.placed) {
+        const item = document.querySelector('.placed-item[data-uid="' + result.placed.uid + '"]');
+        if (item) item.focus({ preventScroll: true });
+      }
     }));
     el.querySelectorAll('[data-sell-decor]').forEach(b => b.addEventListener('click', () =>
       act(L.sell(state, 'decor', b.dataset.sellDecor, Date.now()))));
@@ -663,22 +905,8 @@
           if (result.ok && result.placed) selectedUid = result.placed.uid;
           return { ...result, msgs: buyMsgs.concat(result.msgs) };
         } };
+      casaPanel = null; casaDetail = null; selectedUid = null;
       render(); window.scrollTo(0, 0);
-    }));
-    el.querySelectorAll('[data-apply-decor]').forEach(b => b.addEventListener('click', () => {
-      const d = decorOf(b.dataset.applyDecor);
-      preview = null;
-      const result = L.BACKGROUND_SLOTS.includes(d.slot)
-        ? L.applyDecor(state, d.slot, d.id, Date.now())
-        : L.placeDecor(state, d.id, Date.now());
-      if (result.ok && result.placed) selectedUid = result.placed.uid;
-      act(result);
-      if (result.ok && result.placed) window.scrollTo(0, 0);
-    }));
-    el.querySelectorAll('[data-buy-decor]').forEach(b => b.addEventListener('click', () => {
-      const buy = L.buy(state, 'decor', b.dataset.buyDecor, Date.now());
-      toast(buy.msgs);
-      if (buy.ok) { save(); render(); }
     }));
     el.querySelectorAll('[data-preview-theme]').forEach(b => b.addEventListener('click', () => {
       const th = D.THEMES.find(x => x.id === b.dataset.previewTheme);
@@ -689,12 +917,13 @@
             decorId: th.slots[slot], z: i + 1, flip: false, ...SLOT_POS[slot] })) },
         applyLabel: price ? 'Comprar lote y colocar · 🪙 ' + price : 'Colocar el conjunto',
         run: () => placeThemeFlow(th.id) };
+      casaPanel = null; selectedUid = null;
       render(); window.scrollTo(0, 0);
     }));
     el.querySelectorAll('[data-buy-theme]').forEach(b => b.addEventListener('click', () =>
       act(L.buyTheme(state, b.dataset.buyTheme, Date.now()))));
     el.querySelectorAll('[data-apply-theme]').forEach(b => b.addEventListener('click', () => {
-      preview = null; act(placeThemeFlow(b.dataset.applyTheme));
+      preview = null; casaPanel = null; act(placeThemeFlow(b.dataset.applyTheme));
     }));
     const pa = $('#preview-apply'), pc = $('#preview-cancel');
     if (pa) pa.addEventListener('click', () => {
@@ -705,17 +934,35 @@
     el.querySelectorAll('[data-save-ambient]').forEach(b => b.addEventListener('click', () =>
       act(L.saveAmbient(state, +b.dataset.saveAmbient - 1, Date.now()))));
     el.querySelectorAll('[data-load-ambient]').forEach(b => b.addEventListener('click', () => {
-      preview = null; selectedUid = null;
+      preview = null; selectedUid = null; casaPanel = null;
       act(L.loadAmbient(state, +b.dataset.loadAmbient - 1, Date.now()));
     }));
     el.querySelectorAll('[data-placed-action]').forEach(b => b.addEventListener('click', () => {
       if (!selectedUid) return;
       const action = b.dataset.placedAction;
+      if (action === 'move') {
+        moveMode = !moveMode; render();
+        if (moveMode) {
+          const item = document.querySelector('.placed-item[data-uid="' + selectedUid + '"]');
+          if (item) item.focus({ preventScroll: true });
+        }
+        return;
+      }
+      if (action === 'more') { casaMore = !casaMore; render(); return; }
+      if (action === 'size') {
+        const order = ['pequeno', 'mediano', 'grande'];
+        const current = selectedPlaced();
+        const next = order[(order.indexOf(current.size) + 1) % order.length];
+        act(L.resizePlaced(state, selectedUid, next));
+        return;
+      }
       const result = action === 'front' ? L.bringToFront(state, selectedUid)
         : action === 'back' ? L.sendToBack(state, selectedUid)
         : action === 'flip' ? L.flipPlaced(state, selectedUid)
         : L.removePlaced(state, selectedUid, Date.now());
-      if (action === 'remove' && result.ok) selectedUid = null;
+      if (action === 'remove' && result.ok) {
+        selectedUid = null; casaMore = false; moveMode = false;
+      }
       act(result);
     }));
     el.querySelectorAll('[data-placed-size]').forEach(b => b.addEventListener('click', () => {
@@ -741,12 +988,14 @@
       }
       act(L.setShell(state, { sticker: id }, Date.now()));
     }));
-    $('#shell-visible').addEventListener('change', e =>
+    const shellVisible = $('#shell-visible');
+    if (shellVisible) shellVisible.addEventListener('change', e =>
       act(L.setShell(state, { visible: e.target.checked }, Date.now())));
-    $('#postal-copy').addEventListener('click', () => copyText(
+    const postalCopy = $('#postal-copy'), postalDownload = $('#postal-download');
+    if (postalCopy) postalCopy.addEventListener('click', () => copyText(
       '¡Ven a visitar a ' + pet.name + ' en Cascarín! Mi código de amigo es ' +
       state.social.friendCode, 'Código copiado: ' + state.social.friendCode));
-    $('#postal-download').addEventListener('click', downloadPostal);
+    if (postalDownload) postalDownload.addEventListener('click', downloadPostal);
   }
   // Colocar un tema comprando antes el lote si falta, con confirmación si
   // había objetos puestos (vuelven al inventario, no se pierde nada).
@@ -806,7 +1055,8 @@
           item.removeEventListener('pointermove', onMove);
           item.removeEventListener('pointerup', onUp);
           item.removeEventListener('pointercancel', onUp);
-          selectedUid = uid;
+          selectedUid = uid; casaMore = false;
+          if (moved) suppressRoomClickUntil = Date.now() + 150;
           if (moved && item.dataset.dragX) {
             L.movePlaced(state, uid, +item.dataset.dragX, +item.dataset.dragY, Date.now());
             save();
@@ -817,6 +1067,12 @@
         item.addEventListener('pointerup', onUp);
         item.addEventListener('pointercancel', onUp);
         e.preventDefault();
+      });
+      item.addEventListener('focus', () => {
+        if (tutorial || selectedUid === item.dataset.uid) return;
+        selectedUid = item.dataset.uid; casaMore = false; render();
+        const again = document.querySelector('.placed-item[data-uid="' + selectedUid + '"]');
+        if (again) again.focus({ preventScroll: true });
       });
       item.addEventListener('keydown', e => {
         const placed = state.home.placed.find(o => o.uid === item.dataset.uid);
@@ -834,12 +1090,19 @@
       });
     });
     room.addEventListener('click', e => {
-      if (!selectedUid || preview) return;
-      if (e.target.closest('.placed-item, .pet-touch, .bubble, .room-name')) return;
-      const pos = toPercent(e);
-      if (!pos) return;
-      const result = L.movePlaced(state, selectedUid, pos.x, pos.y, Date.now());
-      if (result.ok) { save(); render(); }
+      if (!selectedUid || preview || tutorial) return;
+      if (Date.now() < suppressRoomClickUntil) return;
+      if (e.target.closest('.placed-item, .pet-touch, .bubble, .room-name, .placed-bar')) return;
+      // Con «Mover» activado, tocar un sitio suelta ahí el objeto
+      // (alternativa al arrastre); sin él, tocar fuera deselecciona.
+      if (moveMode) {
+        const pos = toPercent(e);
+        if (!pos) return;
+        const result = L.movePlaced(state, selectedUid, pos.x, pos.y, Date.now());
+        if (result.ok) { moveMode = false; save(); render(); }
+        return;
+      }
+      selectedUid = null; casaMore = false; render();
     });
   }
   function copyText(text, okMsg) {
@@ -984,116 +1247,379 @@
     return '<div class="item"><span class="ic">' + icon + '</span><div class="info">' +
       '<div class="name">' + esc(name) + '</div><div class="desc">' + desc + '</div></div>' + right + '</div>';
   }
-  function buyBtn(kind, id, price, offer, disabled) {
-    return '<div style="text-align:right">' + (offer ? '<span class="badge offer">Oferta −30%</span><br>' : '') +
-      '<button class="btn small primary" data-buy="' + kind + ':' + id + '"' + (disabled ? ' disabled' : '') +
-      '>🪙 ' + price + '</button></div>';
+  // ── Tienda con botones ─────────────────────────────────────────────────
+  // Categorías fijas arriba; cada producto vive en una sola categoría
+  // (Hoy es solo el escaparate del especial y la oferta del día, que
+  // también están en su categoría natural). La tarjeta lleva imagen,
+  // nombre, «Tienes N», precio y botón principal; vender sobrantes,
+  // regalar y demás detalles van en el detalle al tocar la tarjeta.
+  const SHOP_CATS = [['hoy', '⭐', 'Hoy'], ['comida', '🍙', 'Comida'],
+    ['semillas', '🌱', 'Semillas'], ['cocina', '🍳', 'Cocina'],
+    ['decoracion', '🛋️', 'Decoración'], ['accesorios', '🎀', 'Accesorios']];
+  const SHOP_NOTES = {
+    hoy: 'El especial y la oferta de hoy. El resto está en sus botones.',
+    comida: 'Para la barriga y los cuidados de cada día.',
+    semillas: 'El stock cambia cada día; lo que no hay hoy, vuelve mañana.',
+    cocina: 'Ingredientes del día y tus platos cocinados.',
+    decoracion: 'Al comprar va a tu inventario de Casa, para ponerlo donde quieras.',
+    accesorios: 'Para presumir, y dibujos y pegatinas para la carcasa.'
+  };
+  function shopInfo(kind, id) {
+    const inv = state.inventory, shop = state.shop;
+    const base = { kind, id, imgItem: null, offer: false, stock: null,
+      buyable: false, price: null, owned: 0, sellValue: 0, sellable: false,
+      giftKind: null, desc: '', meta: '' };
+    if (kind === 'basic') {
+      const b = D.BASICS[id]; if (!b) return null;
+      const stock = id === 'fertilizer' ? (shop.stock.fertilizer || 0) : null;
+      return { ...base, name: b.name, icon: b.icon, desc: b.desc,
+        price: L.priceOf(state, kind, id), offer: shop.offer === id,
+        stock, buyable: stock === null || stock > 0, owned: inv[id] || 0,
+        sellValue: b.sell, sellable: (inv[id] || 0) > 0,
+        giftKind: (id === 'food' || id === 'sweet') ? 'comida' : null };
+    }
+    if (kind === 'special') {
+      const sp = D.SPECIALS.find(x => x.id === id); if (!sp) return null;
+      const today = shop.special === id;
+      return { ...base, name: sp.name, icon: sp.icon,
+        desc: 'Plato especial con bonus de ' + sp.bonus + '.',
+        price: L.priceOf(state, kind, id), offer: shop.offer === 'special:' + id,
+        stock: today ? shop.specialStock : 0, buyable: today && shop.specialStock > 0,
+        owned: inv.specials[id] || 0, sellValue: sp.sell,
+        sellable: (inv.specials[id] || 0) > 0, giftKind: 'comida', today };
+    }
+    if (kind === 'seed') {
+      const c = D.CROPS[id]; if (!c) return null;
+      const stock = shop.stock['seed:' + id] || 0;
+      return { ...base, name: 'Semilla de ' + c.name.toLowerCase(), icon: '🌱',
+        desc: c.icon + ' Crece en ' + c.minutes + ' min y da × ' + c.yield + '.',
+        price: L.priceOf(state, kind, id), offer: shop.offer === 'seed:' + id,
+        stock, buyable: stock > 0, owned: inv.seeds[id] || 0,
+        sellValue: Math.max(1, Math.floor(c.seedPrice / 2)),
+        sellable: (inv.seeds[id] || 0) > 0, giftKind: 'semilla' };
+    }
+    if (kind === 'ingredient') {
+      const c = D.CROPS[id]; if (!c) return null;
+      const stock = shop.stock['ing:' + id] || 0;
+      return { ...base, name: c.name, icon: c.icon,
+        desc: 'Ingrediente para cocinar (o cosecha el tuyo en el Huerto).',
+        price: L.priceOf(state, kind, id), stock, buyable: stock > 0,
+        owned: inv.ingredients[id] || 0, sellValue: c.sell,
+        sellable: (inv.ingredients[id] || 0) > 0 };
+    }
+    if (kind === 'decor') {
+      const d = decorOf(id);
+      const inInventory = L.inventoryCount(state, id), placed = L.placedCount(state, id);
+      const slot = D.HOME_SLOTS.find(s => s.id === d.slot);
+      return { ...base, name: d.name, icon: d.icon, imgItem: d,
+        desc: (slot ? slot.name : 'Decoración') +
+          (L.BACKGROUND_SLOTS.includes(d.slot)
+            ? (state.home.slots[d.slot] === id ? ' · fondo puesto ahora' : ' · para el fondo')
+            : placed ? ' · ' + placed + ' puestas en tu habitación' : ' · se pone donde quieras'),
+        price: d.price, buyable: d.price > 0, owned: inInventory + placed,
+        inInventory, placed, sellValue: d.sell,
+        sellable: inInventory > 0 && d.sell > 0, giftKind: 'decor' };
+    }
+    if (kind === 'accessory') {
+      const a = D.ACCESSORIES.find(x => x.id === id); if (!a) return null;
+      const owned = inv.accessories.includes(id), worn = state.pet.accessory === id;
+      return { ...base, name: a.name, icon: a.icon, imgItem: a,
+        desc: worn ? 'Lo lleva puesto.' : owned ? 'En tu mochila.' : 'Para presumir.',
+        price: a.price, buyable: !owned, owned: owned ? 1 : 0, worn,
+        sellValue: a.sell, sellable: owned && !worn };
+    }
+    if (kind === 'shell-pattern' || kind === 'shell-sticker') {
+      const list = kind === 'shell-pattern' ? D.SHELL_PATTERNS : D.SHELL_STICKERS;
+      const item = list.find(x => x.id === id); if (!item) return null;
+      const ownedList = kind === 'shell-pattern'
+        ? state.shell.ownedPatterns : state.shell.ownedStickers;
+      const owned = ownedList.includes(id);
+      const current = kind === 'shell-pattern'
+        ? state.shell.pattern === id : state.shell.sticker === id;
+      return { ...base,
+        name: (kind === 'shell-pattern' ? 'Dibujo ' : 'Pegatina ') + item.name.toLowerCase(),
+        icon: item.icon || '🎨', desc: 'Para la carcasa de tu escena.',
+        price: item.price, buyable: !owned && item.price > 0,
+        owned: owned ? 1 : 0, current, sellValue: item.sell,
+        sellable: owned && item.sell > 0 };
+    }
+    if (kind === 'dish') {
+      const r = D.RECIPES.find(x => x.id === id); if (!r) return null;
+      return { ...base, name: r.name, icon: r.icon,
+        desc: 'Plato cocinado con bonus de ' + r.bonus + '.',
+        owned: inv.dishes[id] || 0, sellValue: r.sell,
+        sellable: (inv.dishes[id] || 0) > 0, giftKind: 'comida' };
+    }
+    return null;
+  }
+  function shopCardHtml(info, badges) {
+    if (!info) return '';
+    const key = info.kind + ':' + info.id;
+    let main;
+    if (info.kind === 'accessory' && info.owned) {
+      main = '<button type="button" class="btn small primary shop-main" data-equip="' +
+        info.id + '">' + (info.worn ? 'Quitar' : 'Poner') + '</button>';
+    } else if ((info.kind === 'shell-pattern' || info.kind === 'shell-sticker') && info.owned) {
+      main = info.current
+        ? '<button type="button" class="btn small shop-main" disabled>Puesto</button>'
+        : '<button type="button" class="btn small primary shop-main" data-shell-use="' +
+          key + '">Usar</button>';
+    } else if (info.buyable) {
+      main = '<button type="button" class="btn small primary shop-main" data-buy="' + key +
+        '">Comprar · 🪙 ' + info.price + '</button>';
+    } else if (info.price === 0) {
+      main = '<span class="badge shop-main-badge">Inicial</span>';
+    } else {
+      const label = info.kind === 'special' && !info.today ? 'Otro día'
+        : info.kind === 'dish' ? 'En la cocina'
+        : 'Agotado hoy';
+      main = '<button type="button" class="btn small shop-main" disabled>' + label + '</button>';
+    }
+    const meta = ['Tienes ' + info.owned];
+    if (info.stock !== null && info.stock !== undefined) {
+      meta.push(info.stock > 0 ? 'quedan ' + info.stock : 'sin stock hoy');
+    }
+    return '<div class="shop-card" data-shop-detail="' + key + '" role="button" tabindex="0" ' +
+      'aria-label="Ver detalle de ' + esc(info.name) + '">' +
+      '<div class="shop-card-badges">' + (badges || '') +
+      (info.offer ? '<span class="badge offer">Oferta −30%</span>' : '') + '</div>' +
+      '<div class="shop-card-img">' +
+      (info.imgItem ? decorSwatch(info.imgItem)
+        : '<span class="shop-card-icon" aria-hidden="true">' + info.icon + '</span>') +
+      '</div><div class="decor-name">' + esc(info.name) + '</div>' +
+      '<div class="decor-meta">' + meta.join(' · ') + '</div>' + main + '</div>';
+  }
+  function shopGridHtml(infos) {
+    return '<div class="shop-grid">' + infos.map(i => shopCardHtml(i)).join('') + '</div>';
+  }
+  function offerInfo() {
+    const offer = state.shop.offer;
+    if (!offer) return null;
+    if (offer === 'fertilizer') return shopInfo('basic', 'fertilizer');
+    if (offer.startsWith('seed:')) return shopInfo('seed', offer.slice(5));
+    if (offer.startsWith('special:')) return shopInfo('special', offer.slice(8));
+    return shopInfo('basic', offer);
+  }
+  function tiendaBodyHtml() {
+    if (tiendaCat === 'hoy') {
+      const special = shopInfo('special', state.shop.special);
+      const offer = offerInfo();
+      let html = '<div class="shop-grid">' +
+        shopCardHtml(special, '<span class="badge">⭐ Especial de hoy</span>');
+      if (offer && !(offer.kind === 'special' && offer.id === special.id)) {
+        html += shopCardHtml(offer, '<span class="badge">Oferta del día</span>');
+      }
+      return html + '</div>' +
+        '<p class="muted">Semillas e ingredientes de hoy están en sus botones, ' +
+        'con su stock. Mañana habrá especial y oferta nuevos.</p>';
+    }
+    if (tiendaCat === 'comida') {
+      return shopGridHtml(['food', 'sweet', 'medicine'].map(id => shopInfo('basic', id))) +
+        '<h3>⭐ Platos especiales</h3>' +
+        shopGridHtml(D.SPECIALS.map(sp => shopInfo('special', sp.id)));
+    }
+    if (tiendaCat === 'semillas') {
+      return shopGridHtml(Object.keys(D.CROPS).map(id => shopInfo('seed', id))
+        .concat([shopInfo('basic', 'fertilizer')]));
+    }
+    if (tiendaCat === 'cocina') {
+      let html = '<h3>🧺 Ingredientes de hoy</h3>' +
+        shopGridHtml(Object.keys(D.CROPS).map(id => shopInfo('ingredient', id)));
+      html += '<h3>🍳 Tus platos cocinados</h3><div class="shop-grid">' +
+        D.RECIPES.map(r => {
+          const known = state.recipesSeen.includes(r.id) || L.canCook(state, r) ||
+            (state.inventory.dishes[r.id] || 0) > 0;
+          return known ? shopCardHtml(shopInfo('dish', r.id))
+            : '<div class="shop-card shop-card-locked" aria-label="Receta por descubrir">' +
+              '<div class="shop-card-badges"></div>' +
+              '<div class="shop-card-img"><span class="shop-card-icon" aria-hidden="true">❓</span></div>' +
+              '<div class="decor-name">Receta por descubrir</div>' +
+              '<div class="decor-meta">Sigue cultivando…</div>' +
+              '<span class="badge shop-main-badge">?</span></div>';
+        }).join('') + '</div>';
+      return html;
+    }
+    if (tiendaCat === 'decoracion') {
+      return '<div class="slot-tabs" role="tablist" aria-label="Tipos de decoración">' +
+        D.HOME_SLOTS.map(s => '<button type="button" class="slot-tab' +
+          (tiendaDecorSlot === s.id ? ' active' : '') + '" data-tienda-slot="' + s.id +
+          '" role="tab" aria-selected="' + (tiendaDecorSlot === s.id) + '">' +
+          s.icon + ' ' + s.name + '</button>').join('') + '</div>' +
+        shopGridHtml(D.DECOR.filter(d => d.slot === tiendaDecorSlot)
+          .map(d => shopInfo('decor', d.id)));
+    }
+    // accesorios
+    return '<h3>🎀 Para tu cascarín</h3>' +
+      shopGridHtml(D.ACCESSORIES.map(a => shopInfo('accessory', a.id))) +
+      '<h3>🧸 Para la carcasa</h3>' +
+      shopGridHtml(D.SHELL_PATTERNS.filter(pt => pt.price > 0)
+        .map(pt => shopInfo('shell-pattern', pt.id))
+        .concat(D.SHELL_STICKERS.filter(st => st.price > 0)
+          .map(st => shopInfo('shell-sticker', st.id))));
+  }
+  // Detalle de un producto: aquí viven vender sobrantes, regalar, dar,
+  // poner en casa y la vista previa, para que la tarjeta quede limpia.
+  function openShopDetail(kind, id) {
+    const info = shopInfo(kind, id);
+    if (!info) return;
+    const root = $('#modal-root');
+    const giftableOwned = info.giftKind && (kind === 'decor'
+      ? info.inInventory > 0 && info.price > 0 : info.owned > 0);
+    const actions = [];
+    if (info.buyable) {
+      actions.push('<button type="button" class="btn primary" data-detail-buy>Comprar · 🪙 ' +
+        info.price + '</button>');
+    }
+    if (kind === 'accessory' && info.owned) {
+      actions.push('<button type="button" class="btn" data-detail-equip>' +
+        (info.worn ? 'Quitar' : 'Poner') + '</button>');
+    }
+    if ((kind === 'shell-pattern' || kind === 'shell-sticker') && info.owned && !info.current) {
+      actions.push('<button type="button" class="btn" data-detail-shell-use>Usar en la carcasa</button>');
+    }
+    if ((kind === 'dish' || kind === 'special') && info.owned > 0) {
+      actions.push('<button type="button" class="btn" data-detail-feed>Dar a ' +
+        esc(state.pet.name) + '</button>');
+    }
+    if (kind === 'decor') {
+      if (info.inInventory > 0) {
+        actions.push('<button type="button" class="btn" data-detail-place>Poner en casa</button>');
+      }
+      actions.push('<button type="button" class="btn" data-detail-preview>Vista previa</button>');
+      if (info.price > 0) {
+        actions.push('<button type="button" class="btn" data-gift-buy="' + id +
+          '">Comprar para regalar</button>');
+      }
+    }
+    if (giftableOwned) {
+      actions.push('<button type="button" class="btn" data-gift-item="' + info.giftKind +
+        ':' + id + '">Regalar uno mío</button>');
+    }
+    if (info.sellable) {
+      actions.push('<button type="button" class="btn" data-detail-sell>Vender uno · 🪙 ' +
+        info.sellValue + '</button>');
+    }
+    const lines = ['Tienes ' + info.owned +
+      (kind === 'decor' && info.owned
+        ? ' (' + info.inInventory + ' en inventario' +
+          (info.placed ? ', ' + info.placed + ' puestas' : '') + ')' : '')];
+    if (info.stock !== null && info.stock !== undefined) {
+      lines.push(info.stock > 0 ? 'Quedan ' + info.stock + ' hoy' : 'Sin stock hoy');
+    }
+    if (info.offer) lines.push('Oferta de hoy: −30%');
+    root.innerHTML = '<div class="modal-back"><div class="modal shop-detail" role="dialog" ' +
+      'aria-label="Detalle de ' + esc(info.name) + '">' +
+      '<div class="spread"><h2>' + esc(info.name) + '</h2>' +
+      '<button type="button" class="btn small ghost" data-detail-close>Cerrar</button></div>' +
+      '<div class="sheet-detail">' +
+      (info.imgItem ? decorSwatch(info.imgItem)
+        : '<span class="shop-detail-icon" aria-hidden="true">' + info.icon + '</span>') +
+      '<div class="sheet-detail-info"><div>' + esc(info.desc) + '</div>' +
+      '<div class="muted">' + lines.join(' · ') + '</div></div></div>' +
+      '<div class="sheet-actions">' + actions.join('') + '</div></div></div>';
+    const close = () => { root.innerHTML = ''; };
+    root.querySelector('[data-detail-close]').focus({ preventScroll: true });
+    const refresh = result => {
+      toast(result.msgs);
+      if (result.ok) { save(); render(); openShopDetail(kind, id); }
+    };
+    root.querySelector('[data-detail-close]').addEventListener('click', close);
+    root.querySelector('.modal-back').addEventListener('click',
+      e => { if (e.target === e.currentTarget) close(); });
+    const on = (sel, fn) => {
+      const btn = root.querySelector(sel);
+      if (btn) btn.addEventListener('click', fn);
+    };
+    on('[data-detail-buy]', () => refresh(L.buy(state, kind, id, Date.now())));
+    on('[data-detail-sell]', () => refresh(L.sell(state, kind, id, Date.now())));
+    on('[data-detail-equip]', () => refresh(L.equip(state, id)));
+    on('[data-detail-shell-use]', () => refresh(L.setShell(state,
+      kind === 'shell-pattern' ? { pattern: id } : { sticker: id }, Date.now())));
+    on('[data-detail-feed]', () => refresh(L.feedDish(state, kind, id, Date.now())));
+    on('[data-detail-place]', () => {
+      const d = decorOf(id);
+      const result = L.BACKGROUND_SLOTS.includes(d.slot)
+        ? L.applyDecor(state, d.slot, d.id, Date.now())
+        : L.placeDecor(state, d.id, Date.now());
+      toast(result.msgs);
+      if (!result.ok) return;
+      casaPanel = null; casaDetail = null;
+      selectedUid = result.placed ? result.placed.uid : null;
+      close(); save(); setTab('casa');
+    });
+    on('[data-detail-preview]', () => {
+      const d = decorOf(id);
+      const isBackground = L.BACKGROUND_SLOTS.includes(d.slot);
+      preview = { label: d.name, decorId: d.id,
+        home: isBackground
+          ? { slots: { ...state.home.slots, [d.slot]: d.id }, placed: state.home.placed }
+          : { slots: state.home.slots, placed: state.home.placed.concat([{
+              uid: 'vista-previa', decorId: d.id, z: 99, flip: false, ...SLOT_POS[d.slot] }]) },
+        applyLabel: L.inventoryCount(state, d.id) > 0 ? 'Ponerlo'
+          : 'Comprar y poner · 🪙 ' + d.price,
+        run: () => {
+          let buyMsgs = [];
+          if (L.inventoryCount(state, d.id) < 1) {
+            const buy = L.buy(state, 'decor', d.id, Date.now());
+            if (!buy.ok) return buy;
+            buyMsgs = buy.msgs;
+          }
+          const result = isBackground
+            ? L.applyDecor(state, d.slot, d.id, Date.now())
+            : L.placeDecor(state, d.id, Date.now());
+          if (result.ok && result.placed) selectedUid = result.placed.uid;
+          return { ...result, msgs: buyMsgs.concat(result.msgs) };
+        } };
+      casaPanel = null; selectedUid = null;
+      close(); setTab('casa');
+    });
+    root.querySelectorAll('[data-gift-buy]').forEach(b => b.addEventListener('click', () =>
+      openGiftModal({ kind: 'decor', itemId: b.dataset.giftBuy, buy: true })));
+    root.querySelectorAll('[data-gift-item]').forEach(b => b.addEventListener('click', () => {
+      const [giftKind, itemId] = b.dataset.giftItem.split(':');
+      openGiftModal({ kind: giftKind, itemId, buy: false });
+    }));
   }
   function renderTienda(el) {
     if (needPet(el)) return;
-    const inv = state.inventory, shop = state.shop;
-    const special = D.SPECIALS.find(x => x.id === shop.special);
-    let html = '<div class="card"><h2>🛒 Tienda</h2>' +
-      '<p class="muted">Stock nuevo mañana. La oferta del día va al −30%. Tienes <strong>🪙 ' + state.coins + '</strong>.</p>' +
-      '<h3>⭐ Especial de hoy (quedan ' + shop.specialStock + ')</h3><div class="grid">' +
-      itemHtml(special.icon, special.name, 'Plato especial con bonus de ' + special.bonus + '. Tienes × ' + (inv.specials[special.id] || 0),
-        buyBtn('special', special.id, L.priceOf(state, 'special', special.id),
-          shop.offer === 'special:' + special.id, shop.specialStock < 1)) + '</div>' +
-      '<h3>Básicos (siempre)</h3><div class="grid cols2">' +
-      Object.values(D.BASICS).map(b => itemHtml(b.icon, b.name,
-        b.desc + ' Tienes × ' + inv[b.id],
-        buyBtn('basic', b.id, L.priceOf(state, 'basic', b.id), shop.offer === b.id,
-          b.id === 'fertilizer' && (shop.stock.fertilizer || 0) < 1))).join('') + '</div>' +
-      '<h3>🌱 Semillas e ingredientes de hoy</h3><div class="grid cols2">';
-    for (const [key, stock] of Object.entries(shop.stock)) {
-      if (key === 'fertilizer') continue;
-      const [kind, id] = key.split(':'); const crop = D.CROPS[id];
-      if (kind === 'seed') html += itemHtml('🌱', 'Semilla de ' + crop.name.toLowerCase(),
-        crop.icon + ' Crece en ' + crop.minutes + ' min · quedan ' + stock + ' · tienes × ' + (inv.seeds[id] || 0),
-        buyBtn('seed', id, L.priceOf(state, 'seed', id), shop.offer === key, stock < 1));
-      else html += itemHtml(crop.icon, crop.name, 'Ingrediente · quedan ' + stock +
-        ' · tienes × ' + (inv.ingredients[id] || 0),
-        buyBtn('ingredient', id, L.priceOf(state, 'ingredient', id), false, stock < 1));
-    }
-    html += '</div><h3>🎀 Accesorios</h3><div class="grid cols2">' +
-      D.ACCESSORIES.map(a => {
-        const owned = inv.accessories.includes(a.id), worn = state.pet.accessory === a.id;
-        const right = owned
-          ? '<button class="btn small" data-equip="' + a.id + '">' + (worn ? 'Quitar' : 'Poner') + '</button>'
-          : buyBtn('accessory', a.id, a.price, false, false);
-        return itemHtml(imgHtml(a, 'item-img'), a.name, owned ? (worn ? 'Lo lleva puesto' : 'En tu mochila') : 'Para presumir', right);
-      }).join('') + '</div>' +
-      '<h3>🛋️ Decoración para tu casa</h3>' +
-      '<p class="muted">Al comprar, cada pieza va a tu inventario de Casa y la pones donde quieras. ' +
-      'Puedes comprar varias iguales o comprar una para regalársela a un amigo.</p>' +
-      D.HOME_SLOTS.map(slot => '<h3>' + slot.icon + ' ' + slot.name + '</h3><div class="grid cols2">' +
-        D.DECOR.filter(d => d.slot === slot.id).map(d => {
-          const inInventory = L.inventoryCount(state, d.id);
-          const placed = L.placedCount(state, d.id);
-          const total = inInventory + placed;
-          const current = L.BACKGROUND_SLOTS.includes(slot.id) && state.home.slots[slot.id] === d.id;
-          const right = d.price === 0
-            ? '<span class="badge">Inicial</span>'
-            : '<div class="shop-actions">' +
-              '<button class="btn small primary" data-buy="decor:' + d.id + '">Comprar · 🪙 ' + d.price + '</button>' +
-              '<button class="btn small" data-gift-buy="' + d.id + '">Comprar para regalar</button></div>';
-          return itemHtml(decorSwatch(d), d.name,
-            'Tienes ' + total + (total ? ' (' + inInventory + ' en inventario' +
-              (placed ? ', ' + placed + ' puestas' : '') + ')' : '') +
-            (current ? ' · fondo puesto' : ''),
-            right);
-        }).join('') + '</div>').join('') +
-      '<h3>🧸 Carcasa: dibujos y pegatinas</h3><div class="grid cols2">' +
-      D.SHELL_PATTERNS.filter(pt => pt.price > 0).map(pt => {
-        const owned = state.shell.ownedPatterns.includes(pt.id);
-        return itemHtml('🎨', 'Dibujo ' + pt.name.toLowerCase(),
-          owned ? 'En tu carcasa' : 'Para el marco de tu escena',
-          owned ? '<span class="badge">Tuyo</span>'
-            : buyBtn('shell-pattern', pt.id, pt.price, false, false));
-      }).join('') +
-      D.SHELL_STICKERS.filter(st => st.price > 0).map(st => {
-        const owned = state.shell.ownedStickers.includes(st.id);
-        return itemHtml(st.icon, 'Pegatina ' + st.name.toLowerCase(),
-          owned ? 'En tu carcasa' : 'Para la esquina de tu carcasa',
-          owned ? '<span class="badge">Tuyo</span>'
-            : buyBtn('shell-sticker', st.id, st.price, false, false));
-      }).join('') + '</div></div>';
-    html += '<div class="card"><h2>💰 Vender sobrantes</h2><div class="grid">' + sellRows() + '</div></div>';
-    el.innerHTML = html;
+    el.innerHTML = '<div class="card shop-card-wrap"><div class="spread">' +
+      '<h2>🛒 Tienda</h2><span class="badge">🪙 ' + state.coins + '</span></div>' +
+      '<nav class="shop-cats" aria-label="Categorías de la tienda">' +
+      SHOP_CATS.map(([id, icon, label]) =>
+        '<button type="button" class="shop-cat' + (tiendaCat === id ? ' active' : '') +
+        '" data-tienda-cat="' + id + '" aria-pressed="' + (tiendaCat === id) + '">' +
+        '<span aria-hidden="true">' + icon + '</span>' + label + '</button>').join('') +
+      '</nav><p class="muted shop-note">' + SHOP_NOTES[tiendaCat] + '</p>' +
+      tiendaBodyHtml() + '</div>';
+    el.querySelectorAll('[data-tienda-cat]').forEach(b => b.addEventListener('click', () => {
+      tiendaCat = b.dataset.tiendaCat; render();
+    }));
+    el.querySelectorAll('[data-tienda-slot]').forEach(b => b.addEventListener('click', () => {
+      tiendaDecorSlot = b.dataset.tiendaSlot; render();
+    }));
+    el.querySelectorAll('[data-shop-detail]').forEach(card => {
+      const open = () => {
+        const [kind, id] = card.dataset.shopDetail.split(':');
+        openShopDetail(kind, id);
+      };
+      card.addEventListener('click', e => {
+        if (e.target.closest('button')) return;
+        open();
+      });
+      card.addEventListener('keydown', e => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); }
+      });
+    });
     el.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => {
       const [kind, id] = b.dataset.buy.split(':'); act(L.buy(state, kind, id, Date.now()));
     }));
-    el.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => act(L.equip(state, b.dataset.equip))));
-    el.querySelectorAll('[data-gift-buy]').forEach(b => b.addEventListener('click', () =>
-      openGiftModal({ kind: 'decor', itemId: b.dataset.giftBuy, buy: true })));
-    el.querySelectorAll('[data-sell]').forEach(b => b.addEventListener('click', () => {
-      const [kind, id] = b.dataset.sell.split(':'); act(L.sell(state, kind, id, Date.now()));
+    el.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () =>
+      act(L.equip(state, b.dataset.equip))));
+    el.querySelectorAll('[data-shell-use]').forEach(b => b.addEventListener('click', () => {
+      const [kind, id] = b.dataset.shellUse.split(':');
+      act(L.setShell(state, kind === 'shell-pattern' ? { pattern: id } : { sticker: id },
+        Date.now()));
     }));
-  }
-  function sellRows() {
-    const inv = state.inventory, rows = [];
-    const row = (icon, name, count, kind, id, value) => {
-      if (count > 0) rows.push(itemHtml(icon, name, 'Tienes × ' + count,
-        '<button class="btn small" data-sell="' + kind + ':' + id + '">Vender · 🪙 ' + value + '</button>'));
-    };
-    Object.values(D.BASICS).forEach(b => row(b.icon, b.name, inv[b.id], 'basic', b.id, b.sell));
-    Object.entries(inv.seeds).forEach(([id, n]) => row('🌱', 'Semilla de ' + D.CROPS[id].name.toLowerCase(), n, 'seed', id, Math.max(1, Math.floor(D.CROPS[id].seedPrice / 2))));
-    Object.entries(inv.ingredients).forEach(([id, n]) => row(D.CROPS[id].icon, D.CROPS[id].name, n, 'ingredient', id, D.CROPS[id].sell));
-    Object.entries(inv.dishes).forEach(([id, n]) => { const r = D.RECIPES.find(x => x.id === id); row(r.icon, r.name, n, 'dish', id, r.sell); });
-    Object.entries(inv.specials).forEach(([id, n]) => { const r = D.SPECIALS.find(x => x.id === id); row(r.icon, r.name, n, 'special', id, r.sell); });
-    inv.accessories.forEach(id => { const a = D.ACCESSORIES.find(x => x.id === id);
-      if (state.pet.accessory !== id) row(a.icon, a.name, 1, 'accessory', id, a.sell); });
-    Object.entries(state.home.inventory).forEach(([id, qty]) => { const d = decorOf(id);
-      if (d.sell > 0 && qty > 0) row(imgHtml(d, 'item-img'), d.name, qty, 'decor', id, d.sell); });
-    state.shell.ownedPatterns.forEach(id => {
-      const pt = D.SHELL_PATTERNS.find(x => x.id === id);
-      if (pt && pt.sell > 0) row('🎨', 'Dibujo ' + pt.name.toLowerCase(), 1, 'shell-pattern', id, pt.sell);
-    });
-    state.shell.ownedStickers.forEach(id => {
-      const st = D.SHELL_STICKERS.find(x => x.id === id);
-      if (st && st.sell > 0) row(st.icon, 'Pegatina ' + st.name.toLowerCase(), 1, 'shell-sticker', id, st.sell);
-    });
-    return rows.length ? rows.join('') : '<p class="muted">No tienes sobrantes que vender.</p>';
   }
   function renderHuerto(el) {
     if (needPet(el)) return;
@@ -1338,7 +1864,7 @@
     const ordered = visible.filter(n => state.social.favorites.includes(n.id))
       .concat(visible.filter(n => !state.social.favorites.includes(n.id)));
     const item = kind === 'decor' ? decorOf(itemId) : info;
-    const price = buy && kind === 'decor' ? decorOf(itemId).price : 0;
+    const price = buy ? (L.giftBuyPrice(kind, itemId) || 0) : 0;
     const root = $('#modal-root');
     root.innerHTML = '<div class="modal-back"><div class="modal">' +
       '<div class="spread"><h2>🎁 Regalar</h2>' +
@@ -1796,6 +2322,17 @@
   document.querySelectorAll('.tabbar button').forEach(b =>
     b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#account-btn').addEventListener('click', openAccount);
+  // Escape: salta el tutorial, o cierra la hoja de Casa, o deselecciona.
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || tab !== 'casa') return;
+    if (tutorial) { endCasaTutorial(null); return; }
+    if ($('#modal-root').children.length) return;
+    if (casaPanel) { casaPanel = null; casaDetail = null; render(); }
+    else if (selectedUid) { selectedUid = null; casaMore = false; moveMode = false; render(); }
+  });
+  window.addEventListener('resize', () => {
+    if (tutorial && tab === 'casa') positionTutorial($('#tab-casa'));
+  });
   S.onStatus(renderSync);
 
   (async function init() {

@@ -8,10 +8,10 @@
  * Si jsdom no está en el proyecto se busca en NODE_PATH, en la instalación
  * global y en /tmp. No se instala nada en el repo.
  *
- * Flujo: comprar -> inventario -> poner -> arrastrar y tocar-soltar ->
- * controles (espejo/tamaño/frente) -> retirar -> regalar a un vecino ->
- * aceptar el regalo de ejemplo de la bandeja -> ayudar regando ->
- * comprar para regalar en la Tienda. Sin errores de consola, sin inglés
+ * Flujo: Tienda→Decoración comprar -> tutorial saltado -> inventario ->
+ * poner -> arrastrar y mini-barra (Mover/girar/tamaño/frente/guardar) ->
+ * regalar desde el detalle -> aceptar el regalo de ejemplo -> ayudar
+ * regando -> comprar para regalar desde el detalle de Tienda. Sin inglés
  * y sin referencias a otros juegos.
  */
 const fs = require('node:fs');
@@ -116,6 +116,63 @@ async function irA(tab) {
 }
 function eventoPuntero(tipo, x, y) {
   return new dom.window.MouseEvent(tipo, { bubbles: true, cancelable: true, clientX: x, clientY: y });
+}
+
+// ---------- Nuevo flujo Casa/Tienda (hojas, tutorial, categorías) ----------
+async function saltarTutorialCasa() {
+  const saltar = $('[data-tutorial-skip]');
+  if (!saltar) return false;
+  pulsar(saltar, 'botón Saltar del tutorial de Casa');
+  afirmar(await esperarA(() => !$('.tutorial') ? true : null),
+    'el tutorial de Casa no se cierra al saltarlo');
+  afirmar(leerPartida().tutorials.casa === true,
+    'saltar el tutorial no lo marca como visto');
+  anotarTexto();
+  return true;
+}
+async function abrirPanelCasa(panel) {
+  await saltarTutorialCasa();
+  const hoja = $('.casa-sheet');
+  if (!hoja || !hoja.querySelector('.casa-sheet-tab.active[data-casa-panel="' + panel + '"]')) {
+    pulsar($('#tab-casa .casa-actions [data-casa-panel="' + panel + '"]'),
+      'botón de Casa «' + panel + '»');
+  }
+  const abierta = await esperarA(() => {
+    const h = $('.casa-sheet');
+    return h && h.querySelector('.casa-sheet-tab.active[data-casa-panel="' + panel + '"]') &&
+      $$('.casa-sheet').length === 1 ? h : null;
+  });
+  afirmar(abierta, 'no se abre solo la hoja «' + panel + '» de Casa');
+  anotarTexto();
+  return abierta;
+}
+async function irACategoriaTienda(categoria, tipoDecor) {
+  pulsar($('#tab-tienda [data-tienda-cat="' + categoria + '"]'),
+    'categoría de tienda «' + categoria + '»');
+  afirmar(await esperarA(() =>
+    $('#tab-tienda [data-tienda-cat="' + categoria + '"].active') ? true : null),
+    'la categoría «' + categoria + '» no queda activa');
+  if (tipoDecor) {
+    pulsar($('#tab-tienda [data-tienda-slot="' + tipoDecor + '"]'),
+      'tipo de decoración «' + tipoDecor + '»');
+    await esperar(80);
+  }
+  anotarTexto();
+}
+function abrirDetalleTienda(clave) {
+  const tarjeta = $('#tab-tienda [data-shop-detail="' + clave + '"]');
+  afirmar(tarjeta, 'falta la tarjeta de tienda «' + clave + '»');
+  tarjeta.click();
+  afirmar($('.modal.shop-detail'), 'tocar «' + clave + '» no abre su detalle');
+  anotarTexto();
+  return $('.modal.shop-detail');
+}
+function simularHabitacion() {
+  const room = $('.editable-room');
+  afirmar(room, 'falta la habitación editable .editable-room');
+  room.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 300,
+    right: 300, bottom: 300, x: 0, y: 0 });
+  return room;
 }
 
 function arrancar(guardado) {
@@ -242,15 +299,15 @@ async function principal() {
     return '5 objetos con PNG y reserva';
   });
 
-  await paso('casa: comprar dos veces va al inventario y se ve «Tienes 2»', async () => {
-    await irA('casa');
-    pulsar($('.slot-tab[data-slot="planta"]'), 'pestaña de plantas del catálogo');
-    const tarjeta = () => $('.decor-card[data-decor="planta-flores"]');
-    afirmar(tarjeta(), 'falta la tarjeta de la maceta de flores');
+  await paso('tienda→decoración: comprar dos veces va al inventario y se ve «Tienes 2»', async () => {
+    await irA('tienda');
+    await irACategoriaTienda('decoracion', 'planta');
+    const tarjeta = () => $('#tab-tienda [data-shop-detail="decor:planta-flores"]');
+    afirmar(tarjeta(), 'falta la tarjeta de la maceta de flores en Tienda→Decoración');
     const puestasAntes = leerPartida().home.placed.length;
-    pulsar(tarjeta().querySelector('[data-buy-decor]'), 'comprar maceta');
+    pulsar(tarjeta().querySelector('[data-buy="decor:planta-flores"]'), 'comprar maceta');
     await esperar(120);
-    pulsar(tarjeta().querySelector('[data-buy-decor]'), 'comprar otra maceta');
+    pulsar(tarjeta().querySelector('[data-buy="decor:planta-flores"]'), 'comprar otra maceta');
     await esperar(120);
     const partida = leerPartida();
     afirmar(partida.home.inventory['planta-flores'] === 2,
@@ -258,7 +315,10 @@ async function principal() {
     afirmar(partida.home.placed.length === puestasAntes,
       'comprar nunca coloca sola');
     afirmar(tarjeta().textContent.includes('Tienes 2'),
-      'el catálogo muestra «Tienes 2»: ' + tarjeta().textContent.trim());
+      'la tarjeta muestra «Tienes 2»: ' + tarjeta().textContent.trim());
+    await irA('casa');
+    afirmar($('.tutorial'), 'la primera entrada en Casa no muestra el tutorial');
+    await abrirPanelCasa('inventario');
     const inv = $('[data-inventory="planta-flores"]');
     afirmar(inv && inv.textContent.includes('× 2'), 'la rejilla de inventario muestra × 2');
     afirmar(inv.querySelector('img'), 'el inventario pinta el PNG');
@@ -278,11 +338,10 @@ async function principal() {
     uidPuesta = puesta.uid;
     const item = $('.placed-item[data-uid="' + uidPuesta + '"]');
     afirmar(item && item.classList.contains('selected'), 'queda seleccionada al ponerla');
-    afirmar($('.placed-controls'), 'controles del objeto seleccionado visibles');
+    afirmar($('.placed-bar'), 'mini-barra del objeto seleccionado visible');
+    afirmar(!$('.casa-sheet'), 'poner no cierra la hoja de inventario');
     // Arrastrar: habitación simulada de 300x300 y gesto de puntero.
-    const room = $('.editable-room');
-    room.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 300,
-      right: 300, bottom: 300, x: 0, y: 0 });
+    simularHabitacion();
     item.dispatchEvent(eventoPuntero('pointerdown', puesta.x * 3, puesta.y * 3));
     item.dispatchEvent(eventoPuntero('pointermove', 270, 60));
     item.dispatchEvent(eventoPuntero('pointerup', 270, 60));
@@ -295,40 +354,78 @@ async function principal() {
     return 'puesta y arrastrada a ' + movida.x + '%,' + movida.y + '%';
   });
 
-  await paso('tocar objeto, tocar sitio, controles y retirar', async () => {
-    const room = $('.editable-room');
-    room.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 300,
-      right: 300, bottom: 300, x: 0, y: 0 });
-    room.dispatchEvent(eventoPuntero('click', 60, 240));
-    await esperar(150);
+  await paso('mini-barra: Mover y tocar sitio, girar, tamaño, frente y guardar', async () => {
+    // Tocar fuera sin «Mover» deselecciona sin mover el objeto.
+    const antes = leerPartida().home.placed.find(o => o.uid === uidPuesta);
+    simularHabitacion().dispatchEvent(eventoPuntero('click', 60, 240));
+    await esperar(120);
     let puesta = leerPartida().home.placed.find(o => o.uid === uidPuesta);
+    afirmar(puesta.x === antes.x && puesta.y === antes.y,
+      'tocar fuera sin Mover ha movido el objeto');
+    afirmar(!$('.placed-bar'), 'tocar fuera no deselecciona (sigue la mini-barra)');
+    // Reseleccionar tocando el objeto (foco) y armar «Mover».
+    $('.placed-item[data-uid="' + uidPuesta + '"]').focus();
+    await esperar(100);
+    afirmar($('.placed-bar [data-placed-action="move"]'),
+      'al reseleccionar no vuelve la mini-barra');
+    pulsar($('.placed-bar [data-placed-action="move"]'), 'Mover en la mini-barra');
+    await esperar(80);
+    afirmar($('.casa-hint'), 'Mover no muestra la pista de tocar el sitio');
+    simularHabitacion().dispatchEvent(eventoPuntero('click', 60, 240));
+    await esperar(150);
+    puesta = leerPartida().home.placed.find(o => o.uid === uidPuesta);
     afirmar(puesta.x < 35 && puesta.y > 65,
-      'tocar el sitio la suelta ahí: ' + puesta.x + ',' + puesta.y);
-    pulsar($('[data-placed-action="flip"]'), 'espejo');
+      'tocar el sitio con Mover la suelta ahí: ' + puesta.x + ',' + puesta.y);
+    afirmar(!$('.casa-hint'), 'la pista de Mover sigue tras soltar');
+    pulsar($('[data-placed-action="flip"]'), 'Girar en la mini-barra');
     await esperar(100);
     puesta = leerPartida().home.placed.find(o => o.uid === uidPuesta);
-    afirmar(puesta.flip === true, 'espejo aplicado');
-    pulsar($('[data-placed-size="grande"]'), 'tamaño grande');
+    afirmar(puesta.flip === true, 'espejo aplicado al girar');
+    pulsar($('[data-placed-action="size"]'), 'Tamaño en la mini-barra');
     await esperar(100);
     puesta = leerPartida().home.placed.find(o => o.uid === uidPuesta);
     afirmar(puesta.size === 'grande' && puesta.x >= 17 && puesta.y <= 83,
-      'tamaño grande con clamp');
-    pulsar($('[data-placed-action="front"]'), 'al frente');
+      'Tamaño pasa a grande con clamp: ' + puesta.size + ' ' + puesta.x + ',' + puesta.y);
+    pulsar($('[data-placed-action="more"]'), 'Más en la mini-barra');
+    await esperar(80);
+    afirmar($('[data-placed-action="front"]') && $('[data-placed-action="back"]') &&
+      $('[data-placed-size="pequeno"]') && $('[data-placed-size="mediano"]') &&
+      $('[data-placed-size="grande"]'),
+      '«Más» no trae Frente/Atrás y los tres tamaños');
+    pulsar($('[data-placed-action="front"]'), 'Frente en «Más»');
     await esperar(100);
-    const partida = leerPartida();
+    let partida = leerPartida();
     puesta = partida.home.placed.find(o => o.uid === uidPuesta);
     afirmar(puesta.z === Math.max(...partida.home.placed.map(o => o.z)), 'traída al frente');
-    pulsar($('[data-placed-action="remove"]'), 'retirar al inventario');
+    if (!$('[data-placed-action="back"]')) {
+      pulsar($('[data-placed-action="more"]'), 'Más otra vez');
+      await esperar(80);
+    }
+    pulsar($('[data-placed-action="back"]'), 'Atrás en «Más»');
+    await esperar(100);
+    partida = leerPartida();
+    puesta = partida.home.placed.find(o => o.uid === uidPuesta);
+    afirmar(puesta.z === Math.min(...partida.home.placed.map(o => o.z)), 'mandada atrás');
+    pulsar($('[data-placed-action="remove"]'), 'Guardar en la mini-barra');
     await esperar(120);
     const tras = leerPartida();
     afirmar(!tras.home.placed.some(o => o.uid === uidPuesta), 'ya no está puesta');
     afirmar(tras.home.inventory['planta-flores'] === 2, 'vuelve al inventario sin perderse');
+    afirmar(!$('.placed-bar'), 'la mini-barra sigue tras guardar el objeto');
     anotarTexto();
-    return 'espejo, tamaño, frente y retirada';
+    return 'Mover, girar, tamaño, frente/atrás y guardar';
   });
 
-  await paso('regalar decoración a un vecino desde el inventario', async () => {
-    pulsar($('[data-inventory="planta-flores"] [data-gift-item]'), 'Regalar maceta');
+  await paso('regalar decoración a un vecino desde el detalle del inventario', async () => {
+    await abrirPanelCasa('inventario');
+    const tarjeta = $('[data-inventory="planta-flores"]');
+    afirmar(tarjeta, 'falta la maceta en el inventario');
+    tarjeta.click();
+    await esperar(80);
+    afirmar($('[data-place-decor="planta-flores"]') &&
+      $('[data-sell-decor="planta-flores"]'),
+      'el detalle del inventario no ofrece Poner/Vender');
+    pulsar($('[data-gift-item="decor:planta-flores"]'), 'Regalar en el detalle');
     const modal = await esperarA(() => $('#gift-send'));
     afirmar(modal, 'modal de regalo con amigo y frase');
     afirmar($('#gift-friend') && $('#gift-phrase') && $('#gift-code'),
@@ -385,13 +482,14 @@ async function principal() {
     return 'ayuda regando con reacción y tope';
   });
 
-  await paso('tienda: comprar para regalar va directo a su bandeja', async () => {
+  await paso('tienda: comprar para regalar desde el detalle va directo a su bandeja', async () => {
     await irA('tienda');
-    const boton = $('[data-gift-buy="luz-guirnalda"]');
-    afirmar(boton, 'botón «Comprar para regalar» en decoración');
+    await irACategoriaTienda('decoracion', 'luz');
     afirmar($('#tab-tienda').textContent.includes('Tienes'),
       'la tienda muestra «Tienes N»');
-    anotarTexto();
+    const detalle = abrirDetalleTienda('decor:luz-guirnalda');
+    const boton = detalle.querySelector('[data-gift-buy="luz-guirnalda"]');
+    afirmar(boton, 'botón «Comprar para regalar» en el detalle de decoración');
     pulsar(boton, 'comprar guirnalda para regalar');
     afirmar(await esperarA(() => $('#gift-send')), 'modal de regalo desde la tienda');
     // Segundo amigo de la lista (al primero ya le regalamos hoy).
