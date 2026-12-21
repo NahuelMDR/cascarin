@@ -15,7 +15,8 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   - Crear cascarín con nombre y color, **eclosión interactiva a toques**
     (21-12-2026): huevo original en SVG con el color elegido, 5 pulsaciones
     con grietas progresivas, sacudida creciente, trocitos de cáscara,
-    bocadillo que reacciona y progreso con puntos; al último toque la
+    bocadillo que reacciona (sin contador de puntos: el progreso se nota
+    por las grietas y el bocadillo); al último toque la
     cáscara se parte en dos mitades, el bebé salta con hojas/confeti suave
     y respeta `prefers-reduced-motion`. Las grietas se guardan en el estado
     (`pet.hatchTaps`, con migración en `normalize()`), así que recargar a
@@ -51,25 +52,32 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   mascota, lista de jugadores, visita en modo lectura y caricia diaria vía
   RPC seguras. Sin correos visibles.
 - **Documentación**: `README.md`, `AGENTS.md`, `CONTINUAR.md`,
-  `docs/ARQUITECTURA.md`, `docs/ROADMAP.md` (paquetes reordenados, ver
-  abajo), `docs/ANALISIS-TAMAWEB.md`, `docs/ANALISIS-PET-SOCIETY.md` y
-  `PROMPT-OTRA-IA.md`.
-- **Análisis de referencias (21-12-2026)**: grupo de ocho agentes analizó
-  Tamaweb (wiki, blog oficial, itch.io) y Pet Society (wiki de fans y
-  prensa de época) para adaptar ideas con arte y textos originales.
-  Conclusiones integradas en `docs/ROADMAP.md`: orden de paquetes
-  reordenado a **transversal inmediato → B1 casa escaparate + social
-  mínimo → B2 complementos → C mundo/calendario → E minijuegos por gestos
-  → D vida larga**; las 10 ideas de mayor impacto (rincón decorable con
+  `CONTRIBUTING.md`, `docs/ARQUITECTURA.md`, `docs/ROADMAP.md` (paquetes
+  reordenados, ver abajo) y `PROMPT-OTRA-IA.md`.
+- **Diseño y orden de paquetes (21-12-2026)**: orden fijado a
+  **transversal inmediato → B1 casa escaparate + social mínimo → B2
+  complementos → C mundo/calendario → E minijuegos por gestos → D vida
+  larga**, con las 10 ideas de mayor impacto (rincón decorable con
   anfitrión, pegatinas/regalo diario/visita útil, misiones acumulables y
   regreso sin castigo, pausa amable gratis, rasgos eligiendo 1 de 2,
   carcasa moderna y mascota táctil, pueblo «Salir» con parque de vecinos,
   pesca/pecera, proyecto semanal y álbum de vida, código corto de amigo)
-  y la lista negra de qué no copiar (muerte por descuido, cofres
+  y la lista negra de qué no hacer (muerte por descuido, cofres
   aleatorios, exclusivos que no vuelven/FOMO, farmear visitas, moneda
-  premium, pixel art como identidad, etc.). Detalle y fuentes en
-  `docs/ANALISIS-TAMAWEB.md` y `docs/ANALISIS-PET-SOCIETY.md`. Dirección
-  de arte confirmada por Nahuel: **moderno del todo, nada de pixelado**.
+  premium, pixel art como identidad, etc.), todo como diseño propio en
+  `docs/ROADMAP.md`. Dirección de arte confirmada por Nahuel: **moderno
+  del todo, nada de pixelado**. Regla de Nahuel: **sin referencias a
+  otros juegos** en código, documentación ni textos públicos.
+- **Licencia GPL-3.0 (decisión de Nahuel, 21-12-2026)**: repo público con
+  GNU GPL versión 3 (texto oficial completo en `LICENSE`), guía de
+  contribuciones en `CONTRIBUTING.md` (quien aporta acepta GPL-3.0) y
+  plantillas de incidencias en `.github/ISSUE_TEMPLATE/` (fallo e idea).
+  Las mejoras publicadas también quedan abiertas.
+- **Eclosión corregida (21-12-2026, feedback de Nahuel)**: huevo mucho
+  más pequeño y responsive (`min(128px, 38vw, 30dvh)`, zona táctil grande
+  con relleno), bocadillo siempre dentro de la escena (ancho máximo con
+  margen y texto en varias líneas) y contador de puntos bajo el huevo
+  eliminado. Escena, cabecera y rejillas revisadas para 320 px.
 - **Git local inicializado** con primer commit y `.gitignore` que excluye
   secretos y archivos locales. Sin repo remoto ni push todavía.
 
@@ -116,9 +124,9 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
 
 ## Siguiente paso
 
-Seguir la checklist de `CONTINUAR.md`: GitHub → Supabase/Google →
-Cloudflare Pages → verificación en producción con el móvil de Nahuel.
-Desplegar solo con su OK. Después de publicar, primer paquete según el
-análisis: ganancias transversales (pausa amable, misiones acumulables,
-regreso sin castigo) y **B1 casa escaparate + social mínimo**; ver
-`docs/ROADMAP.md`.
+Seguir la checklist de `CONTINUAR.md`: crear el repo público
+`NahuelMDR/cascarin` con GPL-3.0 → Supabase/Google → Cloudflare Pages →
+verificación en producción con el móvil de Nahuel. Desplegar solo con su
+OK. Después de publicar, primer paquete: ganancias transversales (pausa
+amable, misiones acumulables, regreso sin castigo) y **B1 casa escaparate
++ social mínimo**; ver `docs/ROADMAP.md`.

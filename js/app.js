@@ -183,15 +183,12 @@
       const reactions = ['Toc, toc… toca el huevo para que nazca ' + pet.name,
         'Toc, toc… ¡algo se mueve dentro!', '¡Se mueve! Otra vez…',
         '¡Se oye un pío!', '¡Ya casi sale! Un toque más…'];
-      const dots = Array.from({ length: L.HATCH_TAPS }, (_, i) =>
-        '<i class="' + (i < taps ? 'on' : '') + '"></i>').join('');
       el.innerHTML = '<div class="scene day"><div class="sunmoon">☀️</div><div class="rainbow">🌈</div>' +
         '<div class="tree">🌳</div><div class="hill"></div>' +
         '<div class="pet-wrap egg-wrap"><div class="bubble" aria-live="polite">' + esc(reactions[taps]) + '</div>' +
         '<button type="button" class="egg-btn shake-' + taps + '" id="egg" ' +
         'aria-label="Tocar el huevo de ' + esc(pet.name) + '. Progreso: ' + taps + ' de ' + L.HATCH_TAPS + ' toques">' +
         '<span class="egg-stage" id="egg-stage">' + eggSvg(pet) + '</span></button>' +
-        '<div class="egg-dots" aria-hidden="true">' + dots + '</div>' +
         '<div class="pet-name">' + esc(pet.name) + '</div></div>' +
         '<div class="flowers">🌼🌸🌻🌷🌼</div></div>';
       $('#egg').addEventListener('click', tapEgg);

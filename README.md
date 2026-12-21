@@ -12,9 +12,8 @@ diario, huerto, cocina y visitas a los cascarines de otros jugadores.
 - **Cuentas y guardado:** Supabase (Auth con Google + Postgres con RLS).
 - Sin paso de compilación: HTML/CSS/JS vanilla en varios archivos.
 
-> Origen histórico (solo documentación interna): nació como prototipo dentro
-> de Muse y se reconstruyó desde cero como proyecto independiente con nombre
-> propio. No copia arte, textos ni código de Tamaweb ni de Tamagotchi.
+> Nombre, arte, textos y código originales. No se hace referencia a
+> otros juegos en el código, la documentación ni los textos públicos.
 
 ## Probar en local (sin cuentas)
 
@@ -75,8 +74,9 @@ de salida `/` (la raíz). Cada push a `main` desplegará solo.
 
 ## GitHub
 
-- Repo previsto: `NahuelMDR/cascarin` (público, para que la gente juegue y
-  pueda ver el código).
+- Repo previsto: `NahuelMDR/cascarin`, **público con licencia GPL-3.0**
+  (decisión de Nahuel, 21-12-2026), para que la gente juegue, vea el
+  código y pueda mejorarlo; las mejoras publicadas también quedan abiertas.
 - Se crea y se sube desde el Chrome de Nahuel, sin conectores.
 - `.gitignore` excluye secretos y archivos locales (`.env`, claves, ZIP,
   `node_modules`, copias de partida). Antes de cada push, comprobar que no
@@ -111,5 +111,17 @@ y `PROMPT-OTRA-IA.md` (para delegar en otra IA sin contexto previo).
   ampliar `normalize()` en `js/logic.js` para no romper partidas guardadas.
 - Las visitas usan una foto pública de la mascota (`pet_snapshot`), nunca la
   partida completa ni el correo.
-- Paquetes siguientes en `docs/ROADMAP.md`: B casa/decoración, C lugares y
-  clima, D escuela/trabajos/vacaciones, E más minijuegos.
+- Paquetes siguientes en `docs/ROADMAP.md`: transversal inmediato, B1 casa
+  escaparate + social mínimo, B2 complementos, C mundo/calendario, E
+  minijuegos por gestos y D vida larga.
+
+## Licencia
+
+Cascarín es software libre: puedes usarlo, estudiarlo, modificarlo y
+compartirlo bajo los términos de la **GNU General Public License versión
+3** (GPL-3.0). Si publicas una versión modificada, debes publicar también
+su código fuente con la misma licencia, para que las mejoras sigan
+abiertas. El texto completo está en el archivo [`LICENSE`](LICENSE).
+
+Quien quiera aportar, que lea [`CONTRIBUTING.md`](CONTRIBUTING.md): al
+contribuir se acepta que la aportación va también con GPL-3.0.

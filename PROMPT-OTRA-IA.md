@@ -27,8 +27,9 @@ Reglas que no se negocian:
   dedo en móvil (sin cruceta); flechas/WASD en escritorio.
 - Bocadillo centrado sobre la mascota con la colita a su cabeza.
 - Sin spoilers: lo no descubierto como «?» o silueta.
-- No copiar Tamaweb ni Tamagotchi (ni arte, ni textos, ni nombres); ideas
-  sí, implementación original. El producto se llama Cascarín.
+- Ideas originales siempre y **sin referencias a otros juegos**: ni
+  nombres, ni enlaces, ni comparaciones en código, documentación ni
+  textos públicos. El producto se llama Cascarín y su licencia es GPL-3.0.
 - Conservar las partidas guardadas: migra el estado en `normalize()`.
 - Sin farmeo infinito ni recompensas duplicables; paso del tiempo amable.
 - Nada de secretos en el repo: solo la clave `anon` pública de Supabase en

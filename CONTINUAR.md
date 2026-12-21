@@ -5,10 +5,15 @@ Para retomar el proyecto sin contexto previo. Lee antes `AGENTS.md`
 
 ## Checklist de conexión y publicación (orden recomendado)
 
-### 1. GitHub — repo `NahuelMDR/cascarin`
+### 1. GitHub — repo público `NahuelMDR/cascarin` con GPL-3.0
+Decisión de Nahuel (21-12-2026): repo **público con licencia GNU GPL
+versión 3**; las mejoras publicadas también quedan abiertas. Ya están en
+el proyecto `LICENSE` (texto oficial completo), `CONTRIBUTING.md` y las
+plantillas de incidencias de `.github/ISSUE_TEMPLATE/`.
 - [ ] Crear el repo público `cascarin` en la cuenta `NahuelMDR`, desde el
       Chrome de Nahuel (sin conectores).
-- [ ] Subir este proyecto (push del commit inicial o subida web de archivos).
+- [ ] Subir este proyecto (push o subida web de archivos) y comprobar que
+      GitHub reconoce la licencia GPL-3.0 y las plantillas de incidencias.
 - [ ] Comprobar en GitHub que no hay secretos: solo placeholders o la clave
       `anon` pública en `js/config.js`.
 
@@ -48,10 +53,9 @@ Para retomar el proyecto sin contexto previo. Lee antes `AGENTS.md`
 
 ## Después de publicar
 
-Orden reordenado el 21-12-2026 tras analizar Tamaweb y Pet Society
-(detalle, ideas priorizadas y lista negra de qué no copiar en
-`docs/ANALISIS-TAMAWEB.md` y `docs/ANALISIS-PET-SOCIETY.md`; resumen y
-paquetes en `docs/ROADMAP.md`). Arte moderno del todo, nada de pixelado
+Orden fijado el 21-12-2026 (ideas priorizadas, lista negra de qué no
+hacer y paquetes en `docs/ROADMAP.md`, como diseño propio y sin
+referencias a otros juegos). Arte moderno del todo, nada de pixelado
 (decisión de Nahuel).
 
 1. **Transversal inmediato**: pausa amable/vacaciones gratis, misiones

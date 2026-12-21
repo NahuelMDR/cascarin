@@ -1,14 +1,12 @@
 # Roadmap de Cascarín
 
 Paquetes de contenido pensados como bucles completos, con arte y textos
-originales. **Orden reordenado el 21-12-2026 tras el análisis de Tamaweb y
-Pet Society** ([`ANALISIS-TAMAWEB.md`](ANALISIS-TAMAWEB.md) y
-[`ANALISIS-PET-SOCIETY.md`](ANALISIS-PET-SOCIETY.md)):
+originales. **Orden fijado el 21-12-2026**:
 
 **Transversal inmediato → B1 casa escaparate + social mínimo → B2
 complementos → C mundo/calendario → E minijuegos por gestos → D vida larga.**
 
-La casa y lo social suben juntos (lección de Pet Society: decoración sin
+La casa y lo social suben juntos (decoración sin
 audiencia es media función y visitas sin nada que mirar son un trámite), C
 se adelanta a E porque alimenta el escaparate, y D sigue al final pero con
 ganancias rápidas adelantadas al bloque transversal. Cada paquete debe
@@ -25,19 +23,15 @@ a gente nueva y no solo a nostálgicos. La nostalgia se busca con las
 **mecánicas** (cuidar, eclosionar a toques, evolucionar, visitar) y con la
 **carcasa de juguete** de la escena —materialidad de juguete: carcasa con
 volumen y botones físicos, mascota grande y expresiva, microanimaciones con
-peso—, no con pixel art. No se copiará el arte de Tamaweb, Pet Society ni
-Tamagotchi: todo el arte es original y en esta línea moderna. Los temas
-futuros (carcasas de B1/B2) serán variantes modernas de color y decoración,
-no cambios a pixel art. Diferenciación: Tamaweb recrea un dispositivo
-pixelado en el navegador; Cascarín es un juguete moderno, suave y personal
-que vive en el móvil y se sincroniza entre dispositivos. Estar íntegro en
-castellano es además ventaja frente a Tamaweb.
+peso—, no con pixel art. Todo el arte es original y en esta línea
+moderna. Los temas futuros (carcasas de B1/B2) serán variantes modernas
+de color y decoración, no cambios a pixel art. Cascarín es un juguete
+moderno, suave y personal que vive en el móvil, se sincroniza entre
+dispositivos y está íntegro en castellano.
 
-## Las 10 ideas de mayor impacto (del análisis)
+## Las 10 ideas de mayor impacto
 
-Resumen de la tabla priorizada de
-[`ANALISIS-TAMAWEB.md`](ANALISIS-TAMAWEB.md) §9, con aportaciones de
-[`ANALISIS-PET-SOCIETY.md`](ANALISIS-PET-SOCIETY.md):
+Diseño propio de Cascarín, ordenado por impacto en diversión y retención:
 
 1. **Rincón-casa decorable por huecos + anfitrión presente en visita**
    (B1): pared, suelo, ventana y 6-10 huecos tocables; el cascarín dueño
@@ -91,7 +85,7 @@ la primera actualización tras publicar:
 
 ## B1. Casa escaparate + social mínimo
 
-Un solo paquete: el bucle de Pet Society adaptado (decoro → me visitan y
+Un solo paquete, con el bucle de escaparate (decoro → me visitan y
 dejan un gesto → entro a ver quién vino → quiero un objeto nuevo para
 enseñar).
 
@@ -193,16 +187,12 @@ primeras partidas o al batir récord. Orden por encaje móvil:
   antes sería para cascarines que aún no existen. Sus ganancias rápidas
   (pausa, rasgos, álbum) ya van adelantadas en el bloque transversal.
 
-## Qué no copiar (lista negra)
+## Qué no hacer (lista negra)
 
-Del análisis de Tamaweb y Pet Society
-([`ANALISIS-TAMAWEB.md`](ANALISIS-TAMAWEB.md) §11 y
-[`ANALISIS-PET-SOCIETY.md`](ANALISIS-PET-SOCIETY.md)); ideas y sistemas sí,
-con arte, textos y nombres originales:
+Reglas de diseño propio de Cascarín; todo con arte, textos y nombres
+originales y sin referencias a otros juegos:
 
-- Arte, textos, nombres, personajes, patrones, asignaturas, trabajos,
-  lugares o datos de Tamaweb/Pet Society; pixel art como identidad
-  (decisión de Nahuel: moderno del todo).
+- Pixel art como identidad (decisión de Nahuel: moderno del todo).
 - Muerte por descuido, revivir pagando, inmortalidad, vacaciones pagadas
   para no perder la mascota; mascota castigada por ausencia y cosechas que
   se pudren.
@@ -211,7 +201,7 @@ con arte, textos y nombres originales:
   la cría exacta.
 - Cofres/cajas aleatorias como eje, gacha, boleto de suerte, apuestas y
   lotería como economía.
-- Exclusivos temporales que no vuelven, códigos solo de Discord, FOMO;
+- Exclusivos temporales que no vuelven, códigos solo de un canal externo, FOMO;
   rutinas de varias entradas diarias obligatorias.
 - Farmear visitas, depender de invitaciones para progresar, publicaciones
   automáticas, mercado de intercambio con escasez artificial.
@@ -231,4 +221,4 @@ con arte, textos y nombres originales:
 - Catálogo de textos traducible desde ya, con el castellano como idioma
   principal.
 - Cadencia sostenible: paquete pequeño cada 4-6 semanas sin fechas
-  prometidas; novedades también dentro del juego, no solo en Discord.
+  prometidas; novedades también dentro del juego, no solo fuera.

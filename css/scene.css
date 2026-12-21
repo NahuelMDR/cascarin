@@ -1,4 +1,4 @@
-.scene{position:relative;border-radius:26px;overflow:hidden;min-height:330px;
+.scene{position:relative;border-radius:26px;overflow:hidden;min-height:min(330px,72dvh);
 box-shadow:var(--shadow);border:1px solid var(--line)}
 .scene.day{background:linear-gradient(180deg,#aee3ff 0%,#d8f6e3 55%,#b9e7a8 100%)}
 .scene.night{background:linear-gradient(180deg,#24365e 0%,#3d5a80 55%,#4c7a5b 100%)}
@@ -8,24 +8,26 @@ box-shadow:var(--shadow);border:1px solid var(--line)}
 .scene .flowers{position:absolute;left:0;right:0;bottom:6px;font-size:20px;letter-spacing:14px;text-align:center}
 .scene .hill{position:absolute;left:-10%;right:-10%;bottom:-70px;height:150px;border-radius:50%;
 background:rgba(255,255,255,.25)}
-.pet-wrap{position:absolute;left:50%;bottom:38px;transform:translateX(-50%);
-display:flex;flex-direction:column;align-items:center;width:min(280px,72vw)}
+.pet-wrap{position:absolute;left:50%;bottom:34px;transform:translateX(-50%);
+display:flex;flex-direction:column;align-items:center;width:min(300px,calc(100% - 24px))}
 .bubble{position:relative;background:#fff;color:var(--ink);border-radius:16px;
-padding:8px 14px;font-weight:600;font-size:15px;text-align:center;max-width:100%;
-box-shadow:0 4px 14px rgba(36,80,55,.18);margin-bottom:14px}
+padding:8px 14px;font-weight:600;font-size:15px;line-height:1.35;text-align:center;
+max-width:min(260px,100%);overflow-wrap:break-word;
+box-shadow:0 4px 14px rgba(36,80,55,.18);margin-bottom:12px}
 .bubble::after{content:"";position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);
 border:9px solid transparent;border-top-color:#fff;border-bottom:0}
-.pet-svg{width:190px;height:auto;filter:drop-shadow(0 10px 12px rgba(36,80,55,.25));
+.pet-svg{width:min(170px,48vw);height:auto;filter:drop-shadow(0 10px 12px rgba(36,80,55,.25));
 animation:bob 2.6s ease-in-out infinite}
 .pet-svg.sleeping{animation:none}
 @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
 .pet-name{margin-top:2px;background:rgba(255,255,255,.9);border-radius:999px;
-padding:4px 14px;font-weight:800}
-.egg-wrap{bottom:30px}
-.egg-btn{appearance:none;border:0;background:transparent;padding:6px;cursor:pointer;
+padding:4px 14px;font-weight:800;max-width:100%;text-align:center;
+overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.egg-wrap{bottom:26px}
+.egg-btn{appearance:none;border:0;background:transparent;padding:12px 34px;cursor:pointer;
 border-radius:28px;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .egg-btn:focus-visible{outline:4px solid var(--accent,#2f9e6e);outline-offset:3px}
-.egg-stage{position:relative;display:block;width:min(196px,58vw);margin:0 auto}
+.egg-stage{position:relative;display:block;width:min(128px,38vw,30dvh);margin:0 auto}
 .egg-svg{width:100%;height:auto;display:block;
 filter:drop-shadow(0 12px 14px rgba(36,80,55,.28));transform-origin:50% 88%;
 animation:wobble 1.8s ease-in-out infinite}
@@ -44,18 +46,14 @@ background:#fff8ec;border:2px solid rgba(107,74,47,.55);pointer-events:none;
 animation:shell-fly .9s ease-out forwards}
 @keyframes shell-fly{0%{transform:translate(0,0) rotate(0);opacity:1}
 100%{transform:translate(var(--dx),var(--dy)) rotate(var(--rot));opacity:0}}
-.egg-dots{display:flex;gap:7px;margin:4px 0 8px}
-.egg-dots i{width:11px;height:11px;border-radius:50%;background:rgba(255,255,255,.75);
-border:2px solid rgba(47,90,55,.45)}
-.egg-dots i.on{background:#57c785;border-color:#2f9e6e}
 /* Nacimiento: salto del bebé, cáscara partida a los lados y hojas. */
 .pet-wrap.newborn .pet-svg{animation:newborn-pop 1.1s cubic-bezier(.2,1.6,.4,1)}
 @keyframes newborn-pop{0%{transform:translateY(46px) scale(.55);opacity:0}
 45%{transform:translateY(-34px) scale(1.08);opacity:1}
 70%{transform:translateY(6px) scale(.97)}
 100%{transform:translateY(0) scale(1);opacity:1}}
-.shells{position:relative;width:230px;max-width:76vw;height:34px;margin-top:-26px;pointer-events:none}
-.shell-half{position:absolute;bottom:0;width:96px;height:auto}
+.shells{position:relative;width:min(200px,68vw);height:30px;margin-top:-22px;pointer-events:none}
+.shell-half{position:absolute;bottom:0;width:84px;max-width:42%;height:auto}
 .shell-half.left{left:2px;transform:rotate(-16deg);animation:shell-left .8s ease-out}
 .shell-half.right{right:2px;transform:rotate(16deg) scaleX(-1);animation:shell-right .8s ease-out}
 @keyframes shell-left{0%{transform:translate(52px,-38px) rotate(8deg);opacity:0}
@@ -93,3 +91,13 @@ border:1px solid #f2df9e;border-radius:var(--radius);padding:12px 14px;margin:12
 .create-colors{display:flex;gap:10px;flex-wrap:wrap}
 .color-dot{width:52px;height:52px;border-radius:50%;border:3px solid transparent;cursor:pointer}
 .color-dot.selected{border-color:var(--ink);transform:scale(1.08)}
+
+@media(max-width:420px){
+.scene .tree{font-size:64px;bottom:44px;left:2px}
+.scene .sunmoon{font-size:32px;top:10px;right:12px}
+.scene .rainbow{font-size:32px;top:22px;left:8px}
+.scene .flowers{font-size:16px;letter-spacing:8px}
+.bubble{font-size:14px;padding:7px 11px}
+.stats{gap:6px}.care-grid{gap:7px}
+.care-btn{padding:10px 2px;font-size:14px}
+}

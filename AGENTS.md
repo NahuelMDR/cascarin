@@ -39,12 +39,16 @@ Cloudflare Pages, repo GitHub `NahuelMDR/cascarin`. Dueño: Nahuel.
 
 ## Originalidad
 
-- Nombre, arte, textos y código propios. Se pueden coger *ideas* de juegos
-  similares, pero **no copiar** Tamaweb, Tamagotchi ni ningún otro: ni
-  arte, ni textos, ni nombres, ni estructura calcada.
-- El producto se llama **Cascarín** en público. No usar «Tamagochi» como
-  nombre del producto en la web (solo como origen histórico en docs
-  internos si hace falta).
+- Nombre, arte, textos y código propios, con ideas originales siempre.
+- **No hacer referencia a otros juegos** (regla de Nahuel, 21-12-2026):
+  ni nombres, ni enlaces, ni comparaciones en el código, la
+  documentación ni los textos públicos. El diseño de Cascarín se redacta
+  como propio, sin atribución a ningún juego ajeno.
+- El producto se llama **Cascarín** en público.
+- Licencia **GPL-3.0** (decisión de Nahuel): repo público; quien publique
+  una versión modificada debe publicar también su código con la misma
+  licencia. Texto completo en `LICENSE`; aportaciones según
+  `CONTRIBUTING.md`.
 
 ## Seguridad y cuentas
 
