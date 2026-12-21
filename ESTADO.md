@@ -10,6 +10,13 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
 `~/workspace/cascarin`. ZIP de despliegue:
 `~/workspace/your_files/cascarin-web.zip` (`index.html` en la raíz).
 
+**Publicado el 21-12-2026** con el OK de Nahuel: repo público
+https://github.com/NahuelMDR/cascarin (GPL-3.0), Supabase `cascarin`
+(eu-west-3, esquema ejecutado con 10 tablas, Google activado) y
+Cloudflare Pages conectado al repo en **https://cascarin.pages.dev**,
+verificado cargando el juego en vivo. Pendiente la verificación en
+producción con su móvil y dos cuentas (ver `CONTINUAR.md` sección 4).
+
 - **Juego completo en castellano**, pestañas Inicio, Jugar, Tienda, Huerto,
   Ficha y Visitas:
   - Crear cascarín con nombre y color, **eclosión interactiva a toques**

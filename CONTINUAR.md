@@ -3,40 +3,53 @@
 Para retomar el proyecto sin contexto previo. Lee antes `AGENTS.md`
 (reglas) y `ESTADO.md` (qué hay hecho y verificado, con fecha).
 
-## Checklist de conexión y publicación (orden recomendado)
+## Publicación hecha el 21-12-2026
+
+- Repo público: https://github.com/NahuelMDR/cascarin (GPL-3.0, Issues).
+- Supabase: proyecto `cascarin` (eu-west-3 París, plan gratuito),
+  https://kchhjzagjditmgtclqot.supabase.co ; esquema ejecutado (10 tablas),
+  Google activado, `js/config.js` con URL y clave anon pública.
+- Cloudflare Pages: proyecto `cascarin` conectado al repo (rama `main`,
+  sin compilación, salida `/`): **https://cascarin.pages.dev** en vivo.
+  Cada push a `main` despliega solo; desplegar sigue necesitando el OK
+  de Nahuel para el cambio.
+- Pendiente: verificación en producción de la sección 4 (móvil real,
+  Google, sincronización y social con dos cuentas).
+
+## Checklist de conexión y publicación (hecha el 21-12-2026)
 
 ### 1. GitHub — repo público `NahuelMDR/cascarin` con GPL-3.0
 Decisión de Nahuel (21-12-2026): repo **público con licencia GNU GPL
 versión 3**; las mejoras publicadas también quedan abiertas. Ya están en
 el proyecto `LICENSE` (texto oficial completo), `CONTRIBUTING.md` y las
 plantillas de incidencias de `.github/ISSUE_TEMPLATE/`.
-- [ ] Crear el repo público `cascarin` en la cuenta `NahuelMDR`, desde el
+- [x] Crear el repo público `cascarin` en la cuenta `NahuelMDR`, desde el
       Chrome de Nahuel (sin conectores).
-- [ ] Subir este proyecto (push o subida web de archivos) y comprobar que
+- [x] Subir este proyecto (push o subida web de archivos) y comprobar que
       GitHub reconoce la licencia GPL-3.0 y las plantillas de incidencias.
-- [ ] Comprobar en GitHub que no hay secretos: solo placeholders o la clave
+- [x] Comprobar en GitHub que no hay secretos: solo placeholders o la clave
       `anon` pública en `js/config.js`.
 
 ### 2. Supabase — proyecto y Google
-- [ ] Crear proyecto Supabase (plan gratuito).
-- [ ] Ejecutar `supabase/schema.sql` entero en el SQL Editor.
-- [ ] Google Cloud Console: credenciales OAuth «Aplicación web» con
+- [x] Crear proyecto Supabase (plan gratuito).
+- [x] Ejecutar `supabase/schema.sql` entero en el SQL Editor.
+- [x] Google Cloud Console: credenciales OAuth «Aplicación web» con
       redirección `https://TU-PROYECTO.supabase.co/auth/v1/callback`.
-- [ ] Supabase → Authentication → Providers → Google: activar y pegar ID y
+- [x] Supabase → Authentication → Providers → Google: activar y pegar ID y
       secreto (el secreto no va al repo).
-- [ ] Authentication → URL Configuration: Site URL pública y Redirect URLs
+- [x] Authentication → URL Configuration: Site URL pública y Redirect URLs
       (`http://localhost:8000`, URL de Pages, dominio propio si lo hay).
-- [ ] Rellenar `js/config.js` con URL del proyecto y clave `anon`
+- [x] Rellenar `js/config.js` con URL del proyecto y clave `anon`
       (Project Settings → API). Commit y push.
 
 ### 3. Cloudflare Pages — proyecto `cascarin`
-- [ ] Entrar en Cloudflare con Google, cuenta personal.
-- [ ] Crear Pages `cascarin`: conectar el repo de GitHub (sin compilación,
+- [x] Entrar en Cloudflare con Google, cuenta personal.
+- [x] Crear Pages `cascarin`: conectar el repo de GitHub (sin compilación,
       salida `/`) o subir `cascarin-web.zip` con `index.html` en la raíz.
-- [ ] Si el nombre `cascarin` está ocupado, elegir variante y anotarla aquí
+- [x] Si el nombre `cascarin` está ocupado, elegir variante y anotarla aquí
       y en `ESTADO.md`.
-- [ ] Añadir la URL final a las Redirect URLs de Supabase.
-- [ ] Solo desplegar con el OK de Nahuel.
+- [x] Añadir la URL final a las Redirect URLs de Supabase.
+- [x] Solo desplegar con el OK de Nahuel.
 
 ### 4. Verificación en producción (con dos cuentas si es posible)
 - [ ] Abrir la URL pública en el móvil de Nahuel: crear cascarín, tocar el
