@@ -189,11 +189,53 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   original sustituye a la velita inicial (la velita sigue comprable a
   20); migración única que convierte solo la velita inicial sin tocar
   nada comprado.
+- **Modo Editar en Casa + regalar solo en visita (21-12-2026, feedback
+  de Nahuel)**: la alfombra quedaba detrás de la mascota y no se podía
+  seleccionar, así que Casa tiene botón principal **«Editar
+  habitación»**. Fuera de edición la habitación se mira, la mascota se
+  toca y reacciona y los objetos no se seleccionan por accidente. En
+  edición la mascota se aparta a un lado, se atenúa y deja pasar los
+  toques; todos los objetos se pueden tocar directamente y también
+  elegir desde la tira compacta **«En esta habitación»** (miniatura y
+  nombre, también lo tapado por otros), con resaltado y mini-barra
+  (Mover/arrastrar, Tamaño, Girar, Guardar, frente/atrás,
+  deseleccionar). **«Terminar»**, cambiar de pestaña o Escape (tras
+  deseleccionar) salen de edición; poner un objeto desde el inventario
+  o la Tienda entra en edición con él seleccionado. El tutorial de
+  Casa pasa a 7 pasos y enseña Editar y la lista; quien ya lo vio no
+  lo vuelve a ver solo y el «?» repite la versión nueva. **Regalar
+  solo dentro de una visita** (decisión de Nahuel): se quitó de la
+  Tienda, del inventario propio y de cualquier detalle, y el modal
+  genérico de elegir amigo desapareció; dentro de la visita se elige
+  algo de tu inventario o se compra una pieza en ese momento, con
+  frase predefinida y los topes/bloqueos de siempre, y la bandeja de
+  recibidos sigue en Visitas. Lógica y servidor de regalos sin
+  cambios; solo cambió dónde se ofrece la acción.
 - **Git local** con historial limpio y `.gitignore` que excluye secretos
   y archivos locales. Sin repo remoto ni push todavía.
 
 ## Verificado (21-12-2026)
 
+- Pasada modo Editar + regalar solo en visita (21-12-2026):
+  `node --check` en JS tocados; `tests/logic.test.js` **38/38**;
+  humos jsdom `smoke-b1` **18/18**, `smoke-b11` **10/10**, `smoke-ux`
+  **11/11**, `smoke-tutoriales` **12/12**, nuevo `smoke-editar`
+  **10/10** (fuera de edición la mascota responde y los objetos no se
+  seleccionan; Editar aparta la mascota y lista «En esta habitación»;
+  alfombra elegida desde la lista y directamente, movida con Mover;
+  Terminar y cambiar de pestaña salen de edición; regalar ausente en
+  Tienda e inventario propio y funcional en visita con lo tuyo y
+  comprando una pieza) y `remote-flow.test.js` **8/8** (regalar en
+  visita contra Supabase falso, sin doble cobro), sin inglés ni
+  referencias a otros juegos ni errores de consola. Capturas con
+  Chromium headless a 320 y 390 px sin desbordes: Casa fuera de
+  edición con botón «Editar habitación», edición con alfombra
+  seleccionada, mini-barra, mascota apartada en la esquina y lista de
+  objetos, y visita con «Regalarle algo» (inventario propio y comprar
+  una pieza). El único error de red en headless fue el CDN externo de
+  Supabase, ajeno a la app en modo local. Sin verificar en el móvil
+  real de Nahuel: toque con dedo para arrastrar en edición y aspecto
+  final en su pantalla.
 - Pasada de tutoriales/habitaciones (21-12-2026): `node --check` en
   todo `js/` y `tests/`; `tests/logic.test.js` **38/38** (comprar
   habitación con precio/sin monedas/máximo/renombrar, migración a

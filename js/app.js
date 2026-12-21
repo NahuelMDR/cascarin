@@ -9,6 +9,7 @@
   const isRealSocial = () => { const st = S.status(); return st.configured && !!st.user; };
   let casaFilter = 'todo', selectedUid = null, preview = null, petPhrase = 0;
   let casaPanel = null, casaDetail = null, casaMore = false, moveMode = false;
+  let casaEditing = false;
   let tiendaCat = 'hoy', tiendaDecorSlot = 'pared';
   let tutorial = null, tutorialFocus = false, suppressRoomClick = null;
   let suppressFocusSelectUntil = 0;
@@ -148,10 +149,12 @@
     }).join('');
     const petInner = petSvg(pet, moodFace);
     return '<div class="room scene' + (opts.editable ? ' editable-room' : '') +
+      (opts.editing ? ' editing-room' : '') +
       '" style="' + vars + '">' +
       '<div class="room-window slot-ventana" title="' + esc(win.name) + '" aria-hidden="true">' + win.icon + '</div>' +
       placedHtml +
-      '<div class="room-pet' + (opts.newborn ? ' newborn' : '') + '">' +
+      '<div class="room-pet' + (opts.newborn ? ' newborn' : '') +
+      (opts.editing ? ' editing-pet' : '') + '">' +
       (bubbleText ? '<div class="bubble" aria-live="polite">' + esc(bubbleText) + '</div>' : '') +
       (opts.touchable
         ? '<button type="button" class="pet-touch" aria-label="Tocar a ' +
@@ -451,7 +454,7 @@
   // delante (Mover, Tamaño, Girar, Guardar) y el resto en «Más».
   function placedBarHtml() {
     const o = selectedPlaced();
-    if (!o || preview) return '';
+    if (!o || preview || !casaEditing) return '';
     const d = decorOf(o.decorId);
     const sizeBtn = (size, label) => '<button type="button" class="placed-bar-btn' +
       (o.size === size ? ' active' : '') + '" data-placed-size="' + size + '">' + label + '</button>';
@@ -508,8 +511,7 @@
         '<button type="button" class="btn primary" data-place-decor="' + d.id + '">Poner</button>' +
         '<button type="button" class="btn" data-preview-decor="' + d.id + '">Vista previa</button>' +
         (d.price > 0
-          ? '<button type="button" class="btn" data-gift-item="decor:' + d.id + '">Regalar</button>' +
-            '<button type="button" class="btn" data-sell-decor="' + d.id + '">Vender · 🪙 ' +
+          ? '<button type="button" class="btn" data-sell-decor="' + d.id + '">Vender · 🪙 ' +
             d.sell + '</button>'
           : '<span class="badge">Pieza inicial</span>') +
         '</div>';
@@ -532,13 +534,6 @@
           '>Poner</button></div>').join('') + '</div>'
       : '<p class="muted">Aquí no hay nada de este tipo todavía.</p>' +
         '<button type="button" class="btn primary" data-go-shop-decor>Ir a la tienda</button>';
-    const giftables = L.giftableItems(state).filter(i => i.kind !== 'decor');
-    if (giftables.length) {
-      html += '<h3>🌱 Para regalar</h3><div class="giftable-list">' +
-        giftables.map(i => '<div class="giftable-row"><span>' + i.icon + ' ' + esc(i.name) +
-          ' × ' + i.qty + '</span><button type="button" class="btn small" data-gift-item="' +
-          i.kind + ':' + i.itemId + '">Regalar</button></div>').join('') + '</div>';
-    }
     return html;
   }
   function themePreviewHtml(th) {
@@ -741,7 +736,7 @@
       { target: '[data-tutorial="visitas-lista"]',
         text: 'Con «Visitar» entras en su habitación a ver cómo la tiene decorada.' },
       { target: '[data-tutorial="visitas-lista"]',
-        text: 'De visita puedes dejar gestos cada día: caricias, pegatinas, ayuda y regalos.' },
+        text: 'Solo estando de visita puedes regalarle algo, además de dejar caricias, pegatinas y ayuda cada día.' },
       { target: '[data-tutorial="visitas-bandeja"]',
         text: 'Los regalos que te envíen llegan a esta bandeja: acéptalos y serán tuyos.' }
     ];
@@ -753,17 +748,19 @@
     return [
       { target: '[data-tutorial="habitacion"]',
         text: 'Esta es la habitación de ' + name + '. Tócalo para saludarlo y cambia de habitación con los nombres de arriba.' },
+      { target: '[data-casa-edit]',
+        text: 'Para mover los objetos pulsa «Editar»: ' + name + ' se aparta y deja de taparlos.' },
       { target: '[data-casa-panel="inventario"]',
         text: 'Lo que compras en la Tienda llega a tu Inventario.' + gift },
       hasFree
         ? { target: '[data-tutorial="poner"]',
-            text: 'Con «Poner» el objeto aparece en la habitación.' }
+            text: 'Con «Poner» el objeto aparece en la habitación, ya en modo Editar.' }
         : { target: '[data-casa-panel="inventario"]', action: 'tienda',
             text: 'Tu inventario está vacío: compra una pieza en la Tienda y vendrá aquí.' },
-      { target: '.placed-item.selected',
-        text: 'Arrastra cada objeto con el dedo para moverlo donde quieras.' },
+      { target: '[data-tutorial="en-esta-habitacion"]',
+        text: 'En «En esta habitación» eliges cualquier objeto, también la alfombra aunque quede detrás. Arrastra el elegido donde quieras.' },
       { target: '.placed-bar',
-        text: 'Al tocar un objeto puedes cambiar su tamaño, girarlo o guardarlo. Tócalo otra vez o toca el fondo para deseleccionarlo.' },
+        text: 'Con su mini-barra cambias el tamaño, lo giras o lo guardas. Pulsa «Terminar» para volver a mirar la habitación.' },
       { target: '[data-casa-panel="temas"]',
         text: 'En Temas y Ambientes cambias el aspecto y guardas tus rincones. Y con «+ Habitación» estrenas otra estancia.' }
     ];
@@ -775,19 +772,25 @@
     if (tutorial.id === 'casa') {
       const step = tutorial.step;
       casaDetail = null; casaMore = false; moveMode = false;
-      if (step === 2) { casaPanel = 'inventario'; casaFilter = 'todo'; selectedUid = null; }
-      else if (step === 3 || step === 4) {
+      if (step === 2 || step === 3) {
+        casaEditing = false;
+        casaPanel = 'inventario'; casaFilter = 'todo'; selectedUid = null;
+      } else if (step === 4 || step === 5) {
+        casaEditing = true;
         casaPanel = null;
-        const placed = state.home.placed.find(o => decorOf(o.decorId).slot !== 'alfombra') ||
+        const placed = state.home.placed.find(o => decorOf(o.decorId).slot === 'alfombra') ||
           state.home.placed[0];
         selectedUid = placed ? placed.uid : null;
-      } else { casaPanel = null; selectedUid = null; }
+      } else {
+        casaEditing = false;
+        casaPanel = null; selectedUid = null;
+      }
     }
     tutorialFocus = true;
   }
   function startTutorial(id) {
     if (!state || !state.pet.hatched || tutorial) return false;
-    if (id === 'casa') preview = null;
+    if (id === 'casa') { preview = null; casaEditing = false; }
     const gift = id === 'casa' ? L.startCasaTutorial(state) : null;
     tutorial = { id, step: 0,
       giftedName: gift && gift.gifted
@@ -812,6 +815,7 @@
     L.finishTutorial(state, id);
     tutorial = null;
     if (id === 'casa') {
+      casaEditing = false;
       casaPanel = null; casaDetail = null;
       selectedUid = null; casaMore = false; moveMode = false;
     }
@@ -953,6 +957,42 @@
     selectedUid = null; casaPanel = null; casaDetail = null;
     casaMore = false; moveMode = false;
   }
+  // Modo Editar: fuera de edición la habitación solo se mira y la
+  // mascota responde al toque; dentro, la mascota se aparta y todos
+  // los objetos se pueden elegir, también desde esta lista compacta
+  // aunque estén tapados por otros o detrás de la mascota.
+  function casaEditHtml() {
+    if (preview) return '';
+    if (!casaEditing) {
+      return '<div class="casa-edit-row">' +
+        '<button type="button" class="btn primary casa-edit-btn" data-casa-edit ' +
+        'aria-pressed="false"><span aria-hidden="true">✏️</span> Editar habitación</button></div>';
+    }
+    const placed = state.home.placed.slice().sort((a, b) => b.z - a.z);
+    const counts = {};
+    const list = placed.length
+      ? '<div class="placed-list" role="listbox" aria-label="Objetos en esta habitación">' +
+        placed.map(o => {
+          const d = decorOf(o.decorId);
+          counts[d.id] = (counts[d.id] || 0) + 1;
+          const repeated = placed.filter(x => x.decorId === d.id).length > 1;
+          const label = d.name + (repeated ? ' ' + counts[d.id] : '');
+          return '<button type="button" class="placed-list-item' +
+            (selectedUid === o.uid ? ' active' : '') + '" data-select-placed="' +
+            esc(o.uid) + '" role="option" aria-selected="' + (selectedUid === o.uid) +
+            '" aria-label="Seleccionar ' + esc(label) + '">' +
+            decorSwatch(d) + '<span>' + esc(label) + '</span></button>';
+        }).join('') + '</div>'
+      : '<p class="placed-list-empty">Todavía no hay objetos puestos. ' +
+        'Abre el Inventario y pulsa «Poner».</p>';
+    return '<section class="casa-editing" data-tutorial="en-esta-habitacion" ' +
+      'aria-label="Modo Editar">' +
+      '<div class="casa-editing-head"><strong>✏️ Editando</strong>' +
+      '<span>Elige un objeto o tócalo en la habitación.</span>' +
+      '<button type="button" class="btn small primary" data-casa-edit ' +
+      'aria-pressed="true">Terminar</button></div>' +
+      '<h3>En esta habitación</h3>' + list + '</section>';
+  }
   // Comprar o renombrar: nombre de la lista o escrito, validado con la
   // lógica. Comprar pide confirmación con el precio claro antes de
   // cobrar; si faltan monedas se dice cuánto, sin cerrar el modal.
@@ -1054,8 +1094,11 @@
     let html = roomsBarHtml() +
       '<div class="casa-room-wrap help-wrap" data-tutorial="habitacion">' +
       shellFrameHtml(roomHtml(pet, L.mood(state).face,
-        preview ? 'Así quedaría: ' + preview.label : '¡Este es mi rincón!',
-        roomHome, { touchable: true, editable: !preview, barHtml: placedBarHtml() }),
+        preview ? 'Así quedaría: ' + preview.label
+          : casaEditing ? null : '¡Este es mi rincón!',
+        roomHome, { touchable: !preview && !casaEditing,
+          editable: casaEditing && !preview,
+          editing: casaEditing && !preview, barHtml: placedBarHtml() }),
         state.shell) + helpBtnHtml('casa') + '</div>';
     if (preview) {
       html += '<div class="preview-bar row"><strong>Vista previa:</strong> ' + esc(preview.label) +
@@ -1063,6 +1106,7 @@
         esc(preview.applyLabel) + '</button>' +
         ' <button type="button" class="btn small" id="preview-cancel">Cancelar</button></div>';
     }
+    html += casaEditHtml();
     html += '<nav class="casa-actions" aria-label="Decorar la habitación">' +
       CASA_PANELS.map(([id, icon, label]) =>
         '<button type="button" class="casa-action' + (casaPanel === id ? ' active' : '') +
@@ -1090,6 +1134,27 @@
     if (roomBuy) roomBuy.addEventListener('click', () => openRoomModal('buy'));
     const roomRename = el.querySelector('[data-room-rename]');
     if (roomRename) roomRename.addEventListener('click', () => openRoomModal('rename'));
+    const editBtn = el.querySelector('[data-casa-edit]');
+    if (editBtn) editBtn.addEventListener('click', () => {
+      casaEditing = !casaEditing;
+      casaPanel = null; casaDetail = null; casaMore = false; moveMode = false;
+      if (!casaEditing) selectedUid = null;
+      render();
+      const next = document.querySelector('[data-casa-edit]');
+      if (next) next.focus({ preventScroll: true });
+    });
+    el.querySelectorAll('[data-select-placed]').forEach(b =>
+      b.addEventListener('click', () => {
+        if (!casaEditing) return;
+        selectedUid = b.dataset.selectPlaced;
+        casaMore = false; moveMode = false;
+        render();
+        const activo = document.querySelector('.placed-list-item.active');
+        if (activo) {
+          activo.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+          activo.focus({ preventScroll: true });
+        }
+      }));
     // Botones principales y hojas
     el.querySelectorAll('[data-casa-panel]').forEach(b => b.addEventListener('click', () => {
       casaPanel = casaPanel === b.dataset.casaPanel ? null : b.dataset.casaPanel;
@@ -1128,6 +1193,7 @@
         : L.placeDecor(state, d.id, Date.now());
       if (result.ok) {
         casaPanel = null; casaDetail = null; casaMore = false; moveMode = false;
+        if (result.placed) casaEditing = true;
         selectedUid = result.placed ? result.placed.uid : null;
       }
       act(result);
@@ -1138,10 +1204,6 @@
     }));
     el.querySelectorAll('[data-sell-decor]').forEach(b => b.addEventListener('click', () =>
       act(L.sell(state, 'decor', b.dataset.sellDecor, Date.now()))));
-    el.querySelectorAll('[data-gift-item]').forEach(b => b.addEventListener('click', () => {
-      const [kind, itemId] = b.dataset.giftItem.split(':');
-      openGiftModal({ kind, itemId, buy: false });
-    }));
     el.querySelectorAll('[data-preview-decor]').forEach(b => b.addEventListener('click', () => {
       const d = decorOf(b.dataset.previewDecor);
       const isBackground = L.BACKGROUND_SLOTS.includes(d.slot);
@@ -1165,6 +1227,7 @@
           if (result.ok && result.placed) selectedUid = result.placed.uid;
           return { ...result, msgs: buyMsgs.concat(result.msgs) };
         } };
+      casaEditing = false;
       casaPanel = null; casaDetail = null; selectedUid = null;
       render(); window.scrollTo(0, 0);
     }));
@@ -1177,18 +1240,30 @@
             decorId: th.slots[slot], z: i + 1, flip: false, ...SLOT_POS[slot] })) },
         applyLabel: price ? 'Comprar lote y colocar · 🪙 ' + price : 'Colocar el conjunto',
         run: () => placeThemeFlow(th.id) };
+      casaEditing = false;
       casaPanel = null; selectedUid = null;
       render(); window.scrollTo(0, 0);
     }));
     el.querySelectorAll('[data-buy-theme]').forEach(b => b.addEventListener('click', () =>
       act(L.buyTheme(state, b.dataset.buyTheme, Date.now()))));
     el.querySelectorAll('[data-apply-theme]').forEach(b => b.addEventListener('click', () => {
-      preview = null; casaPanel = null; act(placeThemeFlow(b.dataset.applyTheme));
+      preview = null; casaPanel = null;
+      const result = placeThemeFlow(b.dataset.applyTheme);
+      if (result.ok) casaEditing = true;
+      act(result);
     }));
     const pa = $('#preview-apply'), pc = $('#preview-cancel');
     if (pa) pa.addEventListener('click', () => {
-      const run = preview && preview.run; preview = null;
-      if (run) act(run()); else render();
+      const run = preview && preview.run;
+      const wasTheme = !!(preview && !preview.decorId);
+      preview = null;
+      if (run) {
+        const result = run();
+        if (result.ok && (result.placed || selectedUid || wasTheme)) {
+          casaEditing = true;
+        }
+        act(result);
+      } else render();
     });
     if (pc) pc.addEventListener('click', () => { preview = null; render(); });
     el.querySelectorAll('[data-save-ambient]').forEach(b => b.addEventListener('click', () =>
@@ -1572,8 +1647,9 @@
   // Categorías fijas arriba; cada producto vive en una sola categoría
   // (Hoy es solo el escaparate del especial y la oferta del día, que
   // también están en su categoría natural). La tarjeta lleva imagen,
-  // nombre, «Tienes N», precio y botón principal; vender sobrantes,
-  // regalar y demás detalles van en el detalle al tocar la tarjeta.
+  // nombre, «Tienes N», precio y botón principal; vender sobrantes y
+  // demás detalles van en el detalle al tocar la tarjeta. Regalar
+  // solo se ofrece dentro de una visita, nunca en la Tienda.
   const SHOP_CATS = [['hoy', '⭐', 'Hoy'], ['comida', '🍙', 'Comida'],
     ['semillas', '🌱', 'Semillas'], ['cocina', '🍳', 'Cocina'],
     ['decoracion', '🛋️', 'Decoración'], ['accesorios', '🎀', 'Accesorios']];
@@ -1778,14 +1854,12 @@
         .concat(D.SHELL_STICKERS.filter(st => st.price > 0)
           .map(st => shopInfo('shell-sticker', st.id))));
   }
-  // Detalle de un producto: aquí viven vender sobrantes, regalar, dar,
-  // poner en casa y la vista previa, para que la tarjeta quede limpia.
+  // Detalle de un producto: aquí viven vender sobrantes, dar, poner
+  // en casa y la vista previa, para que la tarjeta quede limpia.
   function openShopDetail(kind, id) {
     const info = shopInfo(kind, id);
     if (!info) return;
     const root = $('#modal-root');
-    const giftableOwned = info.giftKind && (kind === 'decor'
-      ? info.inInventory > 0 && info.price > 0 : info.owned > 0);
     const actions = [];
     if (info.buyable) {
       actions.push('<button type="button" class="btn primary" data-detail-buy>Comprar · 🪙 ' +
@@ -1807,14 +1881,6 @@
         actions.push('<button type="button" class="btn" data-detail-place>Poner en casa</button>');
       }
       actions.push('<button type="button" class="btn" data-detail-preview>Vista previa</button>');
-      if (info.price > 0) {
-        actions.push('<button type="button" class="btn" data-gift-buy="' + id +
-          '">Comprar para regalar</button>');
-      }
-    }
-    if (giftableOwned) {
-      actions.push('<button type="button" class="btn" data-gift-item="' + info.giftKind +
-        ':' + id + '">Regalar uno mío</button>');
     }
     if (info.sellable) {
       actions.push('<button type="button" class="btn" data-detail-sell>Vender uno · 🪙 ' +
@@ -1865,6 +1931,7 @@
       toast(result.msgs);
       if (!result.ok) return;
       casaPanel = null; casaDetail = null;
+      if (result.placed) casaEditing = true;
       selectedUid = result.placed ? result.placed.uid : null;
       close(); save(); setTab('casa');
     });
@@ -1891,15 +1958,10 @@
           if (result.ok && result.placed) selectedUid = result.placed.uid;
           return { ...result, msgs: buyMsgs.concat(result.msgs) };
         } };
+      casaEditing = false;
       casaPanel = null; selectedUid = null;
       close(); setTab('casa');
     });
-    root.querySelectorAll('[data-gift-buy]').forEach(b => b.addEventListener('click', () =>
-      openGiftModal({ kind: 'decor', itemId: b.dataset.giftBuy, buy: true })));
-    root.querySelectorAll('[data-gift-item]').forEach(b => b.addEventListener('click', () => {
-      const [giftKind, itemId] = b.dataset.giftItem.split(':');
-      openGiftModal({ kind: giftKind, itemId, buy: false });
-    }));
   }
   function renderTienda(el) {
     if (needPet(el)) return;
@@ -2179,80 +2241,6 @@
       return true;
     });
   }
-  // Modal para regalar: amigo de la lista/favoritos o por código, y frase
-  // de la lista cerrada (sin texto libre).
-  async function openGiftModal({ kind, itemId, buy }) {
-    if (!state || !state.pet.hatched) { toast(['Primero crea tu cascarín en Inicio.']); return; }
-    const info = L.giftItemInfo(kind, itemId);
-    if (!info) { toast(['Eso no se puede regalar.']); return; }
-    let list = neighbors;
-    if (list === null) {
-      list = isRealSocial() ? await S.listNeighbors(state.social.blocked) : null;
-      neighbors = list || D.DEMO_NEIGHBORS;
-      list = neighbors;
-    }
-    const visible = list.filter(n => !state.social.blocked.includes(n.id));
-    const ordered = visible.filter(n => state.social.favorites.includes(n.id))
-      .concat(visible.filter(n => !state.social.favorites.includes(n.id)));
-    const item = kind === 'decor' ? decorOf(itemId) : info;
-    const price = buy ? (L.giftBuyPrice(kind, itemId) || 0) : 0;
-    const root = $('#modal-root');
-    root.innerHTML = '<div class="modal-back"><div class="modal">' +
-      '<div class="spread"><h2>🎁 Regalar</h2>' +
-      '<button class="btn small ghost" id="gift-close">Cerrar</button></div>' +
-      '<div class="inbox-row">' + imgHtml(item, 'inbox-img') +
-      '<div class="info"><strong>' + esc(info.name) + '</strong>' +
-      '<div class="muted">' + (buy
-        ? 'Lo compras por 🪙 ' + price + ' y va directo a su bandeja, no a tu inventario.'
-        : 'Saldrá de tu inventario y llegará a su bandeja de regalos.') +
-      ' Máximo 3 regalos al día y 1 por amigo.</div></div></div>' +
-      '<label><strong>Para quién</strong><select id="gift-friend">' +
-      (ordered.length
-        ? ordered.map(n => '<option value="' + esc(n.id) + '">' +
-            (state.social.favorites.includes(n.id) ? '⭐ ' : '') +
-            esc(n.petName) + ' (de ' + esc(n.nickname) + ')</option>').join('')
-        : '<option value="">Sin amigos en la lista</option>') +
-      '</select></label>' +
-      '<label><strong>O escribe su código de amigo</strong>' +
-      '<input type="text" id="gift-code" maxlength="12" placeholder="CAS-XXXX"></label>' +
-      '<label><strong>Frase para acompañarlo</strong><select id="gift-phrase">' +
-      D.GIFT_PHRASES.map(f => '<option value="' + f.id + '">' + esc(f.text) + '</option>').join('') +
-      '</select></label>' +
-      '<p><button class="btn primary" id="gift-send">Enviar regalo</button></p>' +
-      '</div></div>';
-    const close = () => { root.innerHTML = ''; };
-    $('#gift-close').addEventListener('click', close);
-    root.querySelector('.modal-back').addEventListener('click',
-      e => { if (e.target === e.currentTarget) close(); });
-    $('#gift-send').addEventListener('click', async () => {
-      const codeText = $('#gift-code').value.trim();
-      let neighbor = null;
-      if (codeText) {
-        const code = L.normalizeFriendCode(codeText);
-        if (!code) { toast(['Ese código no tiene buena pinta. Es algo como CAS-7K2P.']); return; }
-        if (code === state.social.friendCode) { toast(['Ese es tu propio código 😊']); return; }
-        if (isRealSocial()) {
-          const res = await S.findByCode(code);
-          if (!res || !res.ok || !res.neighbor) {
-            toast([(res && res.msg) || 'No se encontró ningún cascarín con ese código.']);
-            return;
-          }
-          neighbor = res.neighbor;
-        } else {
-          neighbor = D.DEMO_NEIGHBORS.find(n => n.friendCode === code) || null;
-          if (!neighbor) {
-            toast(['En modo de ejemplo solo están los vecinos de la lista. Prueba con uno de sus códigos.']);
-            return;
-          }
-        }
-      } else {
-        neighbor = ordered.find(n => n.id === $('#gift-friend').value) || null;
-        if (!neighbor) { toast(['Elige a qué amigo se lo regalas.']); return; }
-      }
-      const sent = await sendGiftTo(neighbor, kind, itemId, $('#gift-phrase').value, buy);
-      if (sent) { close(); render(); }
-    });
-  }
   async function renderVisitas(el) {
     if (needPet(el)) return;
     const st = S.status();
@@ -2413,13 +2401,15 @@
     }));
     bindTutorial(el);
   }
-  function openVisit(n, roomId) {
+  function openVisit(n, roomId, giftPhraseId) {
     const stage = D.STAGES.find(x => x.id === n.stage) || D.STAGES[0];
     const root = $('#modal-root');
     const fav = state.social.favorites.includes(n.id);
     const hostPet = { name: n.petName, petName: n.petName, color: n.color, stage: n.stage,
       variant: n.variant, accessory: n.accessory };
-    const giftables = L.giftableItems(state).slice(0, 8);
+    const giftables = L.giftableItems(state);
+    const buyableDecor = D.DECOR.filter(d => d.price > 0)
+      .slice().sort((a, b) => a.price - b.price || a.name.localeCompare(b.name, 'es'));
     // Habitaciones del anfitrión en modo lectura, si su vista pública
     // las trae; el vecino de ejemplo solo trae su rincón, como antes.
     const hostView = L.homeView(n.home || {});
@@ -2461,18 +2451,29 @@
       D.STICKERS.map(s => '<button class="sticker-btn" data-sticker="' + s.id +
         '" title="' + esc(s.name) + '" aria-label="Pegatina ' + esc(s.name) + '">' +
         s.icon + '<small>' + esc(s.name) + '</small></button>').join('') + '</div>' +
-      '<h3>🎁 Regalarle algo de verdad</h3>' +
-      '<p class="muted">Decoración, una semilla o comida de tu inventario, con una frase. ' +
-      'Máximo 3 regalos al día y 1 por amigo. En la Tienda también puedes comprar decoración para regalar.</p>' +
+      '<h3>🎁 Regalarle algo</h3>' +
+      '<p class="muted">Solo de visita puedes regalar: algo de tu inventario o una pieza comprada aquí mismo, con una frase. ' +
+      'Máximo 3 regalos al día y 1 por amigo.</p>' +
       '<label><strong>Frase</strong><select id="visit-gift-phrase">' +
-      D.GIFT_PHRASES.map(f => '<option value="' + f.id + '">' + esc(f.text) + '</option>').join('') +
+      D.GIFT_PHRASES.map(f => '<option value="' + f.id + '"' +
+        (f.id === giftPhraseId ? ' selected' : '') + '>' + esc(f.text) + '</option>').join('') +
       '</select></label>' +
+      '<h4>De tu inventario</h4>' +
       (giftables.length
         ? '<div class="gift-tray">' + giftables.map(i =>
             '<button class="gift-btn" data-gift="' + i.kind + ':' + i.itemId + '">' +
             imgHtml(i.kind === 'decor' ? decorOf(i.itemId) : i, 'gift-img') +
             '<small>' + esc(i.name) + ' × ' + i.qty + '</small></button>').join('') + '</div>'
-        : '<p class="muted">Ahora mismo no tienes nada que regalar. Compra algo en la Tienda o cultiva en el Huerto.</p>') +
+        : '<p class="muted">Ahora mismo no tienes nada tuyo para regalar.</p>') +
+      '<h4>Comprar una pieza para regalar</h4>' +
+      '<label><strong>Pieza</strong><select id="visit-gift-buy-decor">' +
+      buyableDecor.map(d => '<option value="' + d.id + '">' + esc(d.name) +
+        ' · 🪙 ' + d.price + '</option>').join('') +
+      '</select></label>' +
+      '<p class="muted">Tienes 🪙 ' + state.coins +
+      '. La pieza va directa a su bandeja, no a tu inventario.</p>' +
+      '<p><button type="button" class="btn primary" data-gift-buy-visit>' +
+      'Comprar y regalar</button></p>' +
       '<h3>🛡️ Seguridad</h3><div class="row">' +
       '<select id="report-reason" aria-label="Motivo de la denuncia">' +
       '<option value="apodo">Apodo ofensivo</option>' +
@@ -2485,7 +2486,8 @@
     const close = () => { root.innerHTML = ''; };
     $('#visit-close').addEventListener('click', close);
     root.querySelectorAll('[data-visit-room]').forEach(b =>
-      b.addEventListener('click', () => openVisit(n, b.dataset.visitRoom)));
+      b.addEventListener('click', () => openVisit(n, b.dataset.visitRoom,
+        $('#visit-gift-phrase') ? $('#visit-gift-phrase').value : giftPhraseId)));
     root.querySelector('.modal-back').addEventListener('click', e => { if (e.target === e.currentTarget) close(); });
     bindPetTouch(root);
     const react = text => {
@@ -2564,13 +2566,33 @@
     }));
     root.querySelectorAll('.gift-btn').forEach(b => b.addEventListener('click', async () => {
       const [kind, itemId] = b.dataset.gift.split(':');
-      const sent = await sendGiftTo(n, kind, itemId, $('#visit-gift-phrase').value, false);
+      const phraseId = $('#visit-gift-phrase').value;
+      const sent = await sendGiftTo(n, kind, itemId, phraseId, false);
       if (sent) {
-        b.classList.add('selected');
         const info = L.giftItemInfo(kind, itemId);
-        react('¡Un regalo! ' + (info ? info.icon : '🎁') + ' Muchas gracias.');
+        openVisit(n, hostRoom ? hostRoom.id : roomId, phraseId);
+        const bubble = root.querySelector('.bubble');
+        if (bubble) {
+          bubble.textContent = '¡Un regalo! ' + (info ? info.icon : '🎁') +
+            ' Muchas gracias.';
+        }
       }
     }));
+    const giftBuyBtn = root.querySelector('[data-gift-buy-visit]');
+    if (giftBuyBtn) giftBuyBtn.addEventListener('click', async () => {
+      const itemId = $('#visit-gift-buy-decor').value;
+      const phraseId = $('#visit-gift-phrase').value;
+      const sent = await sendGiftTo(n, 'decor', itemId, phraseId, true);
+      if (sent) {
+        const info = L.giftItemInfo('decor', itemId);
+        openVisit(n, hostRoom ? hostRoom.id : roomId, phraseId);
+        const bubble = root.querySelector('.bubble');
+        if (bubble) {
+          bubble.textContent = '¡Un regalo! ' + (info ? info.icon : '🎁') +
+            ' Muchas gracias.';
+        }
+      }
+    });
     root.querySelectorAll('[data-useful]').forEach(b => b.addEventListener('click', () => {
       const help = D.HELP_ACTIONS.find(h => h.id === b.dataset.useful);
       gesture('useful', { kind: help.id }, help.reaction);
@@ -2679,19 +2701,24 @@
     if (tutorial && tutorial.id !== name) {
       endTutorial(null, { render: false, focus: false });
     }
+    if (name !== 'casa' && casaEditing) {
+      casaEditing = false;
+      selectedUid = null; casaMore = false; moveMode = false;
+    }
     tab = name; if (name === 'visitas') neighbors = null; render(); window.scrollTo(0, 0);
   }
   document.querySelectorAll('.tabbar button').forEach(b =>
     b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#account-btn').addEventListener('click', openAccount);
   // Escape: salta el tutorial de la pestaña, o cierra la hoja de Casa,
-  // o deselecciona el objeto.
+  // o deselecciona el objeto, o termina la edición.
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (tutorial) { endTutorial(null); return; }
     if (tab !== 'casa' || $('#modal-root').children.length) return;
     if (casaPanel) { casaPanel = null; casaDetail = null; render(); }
     else if (selectedUid) { selectedUid = null; casaMore = false; moveMode = false; render(); }
+    else if (casaEditing) { casaEditing = false; casaMore = false; moveMode = false; render(); }
   });
   window.addEventListener('resize', () => {
     if (tutorial) positionTutorial($('#tab-' + tab));

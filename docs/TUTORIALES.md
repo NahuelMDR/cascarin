@@ -6,7 +6,7 @@ bocadillo breve con **Siguiente** y **Saltar**. Desde el 21-12-2026
 (pedido de Nahuel) hay ayuda guiada en **todas las pestañas**: Inicio
 (4 pasos: barras, cuidados, tocar a la mascota, deseo), Jugar (3),
 Tienda (4: categorías, Hoy, comprar, inventario), Huerto (4: semilla,
-plantar, regar/cosechar, cocinar), Casa (6, ver abajo), Ficha (5:
+plantar, regar/cosechar, cocinar), Casa (7, ver abajo), Ficha (5:
 favorito «?», misiones, habilidades, rasgos «?», logros) y Visitas
 (5: código, buscar, visitar, gestos, bandeja). Cada guía arranca solo
 la primera vez que se entra en su pestaña, se puede saltar, no
@@ -22,10 +22,15 @@ ficha, visitas, casaGift`), migrado en `normalize()`.
   puede saltar en cualquier paso y no vuelve a aparecer por su cuenta.
 - **Repetible**: el botón discreto «?» sobre la habitación la relanza
   cuando se quiera.
-- **6 pasos**: la habitación → lo comprado en la Tienda llega al
-  Inventario → «Poner» → arrastrar → tocar para tamaño/girar/guardar →
-  Temas y Ambientes. Cada paso prepara la pantalla (abre o cierra la
-  hoja inferior, selecciona un objeto) para resaltar lo que toca.
+- **7 pasos**: la habitación → botón «Editar» (la mascota se aparta) →
+  lo comprado en la Tienda llega al Inventario → «Poner» entra en modo
+  Editar → lista «En esta habitación» para elegir cualquier objeto,
+  también la alfombra detrás de la mascota → mini-barra para
+  tamaño/girar/guardar y «Terminar» → Temas y Ambientes. Cada paso
+  prepara la pantalla (abre o cierra la hoja inferior, entra o sale de
+  edición, selecciona un objeto) para resaltar lo que toca. Quien ya
+  vio la guía anterior no la vuelve a ver sola; el «?» repite esta
+  versión nueva.
 - **Pieza de práctica**: al empezar la guía por primera vez, si no hay
   ningún objeto libre en el inventario, se deja una pieza sencilla
   (helecho) para poder practicar «Poner» sin tener que comprar antes.

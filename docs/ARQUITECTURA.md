@@ -43,26 +43,36 @@ reescribir nada.
 
 ## Interfaz: Casa, tutorial y Tienda
 
-- **Casa simplificada**: la habitación es la protagonista y debajo solo
-  hay 4 botones (Inventario, Temas, Ambientes, Carcasa), cada uno con
-  su hoja inferior; abrir uno cierra el anterior. Comprar decoración
-  vive en Tienda → Decoración y llega al Inventario; vender/regalar va
-  en el detalle del objeto, no en la rejilla. El objeto seleccionado
-  muestra una mini-barra pegada a él (Mover, Tamaño, Girar, Guardar y
-  «Más» con frente/atrás/tamaños); tocar fuera deselecciona y «Mover»
-  arma el tocar-para-soltar alternativo al arrastre. Inicio no lleva
-  controles de casa: solo mirar y tocar a la mascota.
-- **Tutorial guiado de la habitación**: primera entrada en Casa, 6
-  pasos con foco luminoso y bocadillo, saltable, repetible desde «?»,
-  con pieza de práctica única si el inventario no tiene objetos
-  libres. Patrón reutilizable en `docs/TUTORIALES.md`.
+- **Casa simplificada**: la habitación es la protagonista, debajo el
+  botón principal **«Editar habitación»** y la fila de 4 botones
+  (Inventario, Temas, Ambientes, Carcasa), cada uno con su hoja
+  inferior; abrir uno cierra el anterior. Fuera de edición la mascota
+  se toca y reacciona y los objetos no se seleccionan; en edición la
+  mascota se aparta y se atenúa sin tapar toques, y los objetos se
+  eligen tocándolos o desde la tira «En esta habitación» (miniatura y
+  nombre, también lo que esté tapado, como la alfombra detrás de la
+  mascota). El objeto seleccionado muestra una mini-barra pegada a él
+  (Mover, Tamaño, Girar, Guardar y «Más» con frente/atrás/tamaños);
+  tocar fuera deselecciona, «Mover» arma el tocar-para-soltar
+  alternativo al arrastre y «Terminar» o cambiar de pestaña sale de
+  edición. Comprar decoración vive en Tienda → Decoración y llega al
+  Inventario; vender va en el detalle del objeto, no en la rejilla.
+  **Regalar solo se ofrece dentro de una visita** (algo de tu
+  inventario o comprar una pieza en ese momento); nunca en la Tienda
+  ni en el inventario propio. Inicio no lleva controles de casa: solo
+  mirar y tocar a la mascota.
+- **Tutorial guiado de la habitación**: primera entrada en Casa, 7
+  pasos con foco luminoso y bocadillo (incluye el botón Editar y la
+  lista «En esta habitación»), saltable, repetible desde «?», con
+  pieza de práctica única si el inventario no tiene objetos libres.
+  Patrón reutilizable en `docs/TUTORIALES.md`.
 - **Tienda con botones**: categorías fijas (Hoy, Comida, Semillas,
   Cocina, Decoración, Accesorios); cada producto vive en una sola
   categoría y Hoy es solo el escaparate del especial y la oferta del
   día. Tarjetas uniformes (imagen, nombre, «Tienes N», precio, botón
-  principal) y detalle al tocar para vender sobrantes, regalar, dar,
-  poner en casa o ver la vista previa. La categoría se recuerda
-  durante la sesión.
+  principal) y detalle al tocar para vender sobrantes, dar, poner en
+  casa o ver la vista previa (sin regalar: eso vive en la visita).
+  La categoría se recuerda durante la sesión.
 
 ## Datos en Supabase (`supabase/schema.sql`)
 

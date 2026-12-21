@@ -342,24 +342,6 @@ async function paso(nombre, fn) {
   }
 }
 
-// Nuevo flujo de Casa: primera entrada con tutorial (saltable) y el
-// inventario en su hoja inferior; regalar vive en el detalle.
-async function abrirInventarioCasa() {
-  const saltar = $('[data-tutorial-skip]');
-  if (saltar) {
-    pulsar(saltar, 'Saltar el tutorial de Casa');
-    afirmar(await esperarA(() => !$('.tutorial') ? true : null),
-      'el tutorial no se cierra al saltarlo');
-  }
-  const hoja = $('.casa-sheet');
-  if (!hoja || !hoja.querySelector('.casa-sheet-tab.active[data-casa-panel="inventario"]')) {
-    pulsar($('#tab-casa .casa-actions [data-casa-panel="inventario"]'),
-      'botón Inventario de Casa');
-  }
-  afirmar(await esperarA(() => $('.casa-sheet') ? true : null),
-    'no se abre la hoja de Inventario');
-}
-
 async function principal() {
   console.log('Prueba del flujo remoto B1.1 de Cascarín (Supabase falso, sin red)\n');
   afirmar(await arrancar(), 'la app no pinta al arrancar con sesión');
@@ -405,13 +387,17 @@ async function principal() {
   });
 
   await paso('si la RPC de envío falla, el estado local no se toca', async () => {
-    await irA('casa');
-    await abrirInventarioCasa();
+    // Regalar solo existe dentro de la visita a Luna.
+    const visitas = await esperarA(() => {
+      const v = $$('#tab-visitas [data-visit]');
+      return v.length >= 2 ? v : null;
+    });
+    afirmar(visitas, 'vecinos remotos en la lista');
+    pulsar(visitas[0], 'visitar a Luna');
+    afirmar(await esperarA(() => $('.modal [data-gift="semilla:lechuga"]')),
+      'la visita ofrece regalar la semilla');
     servidor.fallarSiguienteRegalo = true;
-    const boton = $$('[data-gift-item="semilla:lechuga"]')[0];
-    pulsar(boton, 'regalar semilla');
-    afirmar(await esperarA(() => $('#gift-send')), 'modal de regalo');
-    pulsar($('#gift-send'), 'enviar regalo que fallará');
+    pulsar($('.modal [data-gift="semilla:lechuga"]'), 'regalar semilla en la visita');
     await esperar(500);
     const partida = leerPartida();
     afirmar(partida.inventory.seeds.lechuga === 3,
@@ -420,19 +406,21 @@ async function principal() {
     afirmar(!partida.counters.giftsSent, 'sin contador de enviado');
     afirmar(textoToast().includes('No tienes eso'),
       'mensaje del servidor en castellano: ' + textoToast());
-    pulsar($('#gift-close'), 'cerrar modal');
+    pulsar($('#visit-close'), 'cerrar visita');
+    await esperar(100);
     return textoToast();
   });
 
   await paso('enviar en remoto descuenta una sola vez (sin doble cobro)', async () => {
-    await abrirInventarioCasa();
-    const tarjeta = $('[data-inventory="planta-flores"]');
-    afirmar(tarjeta, 'falta la maceta en el inventario');
-    tarjeta.click();
-    await esperar(80);
-    pulsar($('[data-gift-item="decor:planta-flores"]'), 'regalar maceta desde su detalle');
-    afirmar(await esperarA(() => $('#gift-send')), 'modal de regalo');
-    pulsar($('#gift-send'), 'enviar regalo a Luna');
+    const visitas = await esperarA(() => {
+      const v = $$('#tab-visitas [data-visit]');
+      return v.length >= 2 ? v : null;
+    });
+    afirmar(visitas, 'vecinos remotos en la lista');
+    pulsar(visitas[0], 'visitar a Luna otra vez');
+    afirmar(await esperarA(() => $('.modal [data-gift="decor:planta-flores"]')),
+      'la visita ofrece regalar la maceta');
+    pulsar($('.modal [data-gift="decor:planta-flores"]'), 'regalar maceta en la visita');
     const partida = await esperarA(() => {
       const p = leerPartida();
       return p.counters.giftsSent === 1 ? p : null;
@@ -449,6 +437,9 @@ async function principal() {
     }), 'parámetros exactos de enviar_regalo: ' + JSON.stringify(llamada.params));
     afirmar(llamada.inventarioCasa['planta-flores'] === 1,
       'al llamar, la partida guardada aún tenía la maceta (sincronizar antes)');
+    afirmar($('.modal .bubble').textContent.includes('regalo'),
+      'Luna reacciona al regalo dentro de la visita');
+    pulsar($('#visit-close'), 'cerrar visita');
     await esperar(900);
     afirmar(!servidor.partida.home.inventory['planta-flores'],
       'el guardado posterior no resucita la maceta');

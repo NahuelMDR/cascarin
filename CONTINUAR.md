@@ -61,6 +61,13 @@ plantillas de incidencias de `.github/ISSUE_TEMPLATE/`.
       doble suma y que tras cada acción se puede seguir guardando sin
       conflicto de versión (el contrato ya está reconciliado y probado
       contra un Supabase falso en `tests/remote-flow.test.js`).
+      Regalar solo se ofrece dentro de la visita (lo tuyo o comprar una
+      pieza ahí mismo), nunca en Tienda ni en el inventario propio.
+- [ ] Modo Editar de Casa en el móvil real: botón «Editar habitación»,
+      mascota apartada sin tapar toques, alfombra seleccionable desde
+      «En esta habitación» y directamente, arrastrar con el dedo y
+      «Terminar» (verificado en Chromium headless a 320/390 px y en
+      `tests/smoke-editar.js`; falta el dedo en pantalla real).
 - [ ] Comprobar que un visitante no puede modificar la partida ajena
       (RLS/RPC), que la escritura directa en tablas sociales falla y que
       no se ve ningún correo. Lista completa al final de

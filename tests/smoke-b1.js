@@ -472,8 +472,8 @@ async function principal() {
     afirmar($('#tab-casa [data-casa-help]'), 'falta la ayuda «?» de Casa');
     // Primera entrada: tutorial guiado; se salta y no debe bloquear.
     afirmar($('.tutorial'), 'la primera entrada en Casa no muestra el tutorial');
-    afirmar(/Paso 1 de 6/.test($('.tutorial').textContent),
-      'el tutorial no empieza en el paso 1 de 6: ' + $('.tutorial').textContent.trim());
+    afirmar(/Paso 1 de 7/.test($('.tutorial').textContent),
+      'el tutorial no empieza en el paso 1 de 7: ' + $('.tutorial').textContent.trim());
     await saltarTutorialCasa();
     afirmar(!$('.casa-sheet'), 'tras saltar el tutorial queda una hoja abierta');
     // Inventario: el helecho de práctica (sin objeto libre al empezar).
@@ -487,9 +487,10 @@ async function principal() {
     afirmar($('[data-preview-decor="planta-helecho"]'),
       'el detalle del inventario no ofrece vista previa');
     afirmar($('[data-place-decor="planta-helecho"]') &&
-      $('[data-sell-decor="planta-helecho"]') &&
-      $('[data-gift-item="decor:planta-helecho"]'),
-      'el detalle debe ofrecer Poner, Vender y Regalar');
+      $('[data-sell-decor="planta-helecho"]'),
+      'el detalle debe ofrecer Poner y Vender');
+    afirmar(!$('[data-gift-item]') && !/Regalar/.test($('.casa-sheet').textContent),
+      'el inventario propio ofrece regalar fuera de una visita');
     const firmaAntes = firmaHabitacion();
     pulsar($('[data-preview-decor="planta-helecho"]'), 'vista previa del helecho');
     const previa = await esperarA(() => $('#preview-apply') && $('#preview-cancel') ? true : null,
@@ -691,8 +692,9 @@ async function principal() {
     afirmar((leerPartida().home.inventory[idComprada] || 0) >= 1,
       'la decoración comprada no está en el inventario para venderla');
     const detalle = abrirDetalleTienda('decor:' + idComprada);
-    afirmar(detalle.querySelector('[data-gift-buy="' + idComprada + '"]'),
-      'el detalle no ofrece Comprar para regalar');
+    afirmar(!detalle.querySelector('[data-gift-buy], [data-gift-item]') &&
+      !/Regalar/.test(detalle.textContent),
+      'el detalle de la Tienda ofrece regalar fuera de una visita');
     afirmar(detalle.querySelector('[data-detail-preview]'),
       'el detalle no ofrece vista previa');
     const venta = detalle.querySelector('[data-detail-sell]:not([disabled])');

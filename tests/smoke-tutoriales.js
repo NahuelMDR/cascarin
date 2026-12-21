@@ -364,7 +364,7 @@ async function principal() {
   });
 
   await paso('guía de Casa y selector de habitaciones', async () => {
-    await guiaDePestana('casa', 6, 'habitación');
+    await guiaDePestana('casa', 7, 'habitación');
     const chips = $$('#tab-casa [data-room-id]');
     afirmar(chips.length === 1 && chips[0].textContent.trim() === 'Salón' &&
       chips[0].classList.contains('active'),
@@ -430,6 +430,13 @@ async function principal() {
       return { x: o.x, y: o.y, uid: o.uid };
     };
     const antes = posicion();
+    afirmar(!lampara().classList.contains('editable') && $('#tab-casa .pet-touch'),
+      'fuera de edición la lámpara se puede seleccionar o la mascota no responde');
+    pulsar($('#tab-casa [data-casa-edit]'), 'Editar habitación');
+    await esperar(100);
+    afirmar($('.casa-editing') && lampara().classList.contains('editable') &&
+      $$('.placed-list-item').length === colocadas().length,
+      'Editar no muestra la lista ni hace editables los objetos');
     const tocarLampara = async () => {
       simularHabitacion();
       const el = lampara();
@@ -469,11 +476,18 @@ async function principal() {
     await esperar(100);
     afirmar(!$('.placed-item.selected') && !$('.placed-bar'),
       'Escape no deselecciona');
+    doc().dispatchEvent(new dom.window.KeyboardEvent('keydown',
+      { key: 'Escape', bubbles: true }));
+    await esperar(100);
+    afirmar(!$('.casa-editing') && $('#tab-casa .pet-touch'),
+      'el segundo Escape no termina la edición');
     anotarTexto();
-    return 'otra vez, fondo, «✕» y Escape sueltan la selección';
+    return 'Editar, otra vez, fondo, «✕» y Escape sueltan la selección';
   });
 
   await paso('arrastrar mueve y no deselecciona por accidente', async () => {
+    pulsar($('#tab-casa [data-casa-edit]'), 'Editar para arrastrar');
+    await esperar(100);
     simularHabitacion();
     const el = $('#tab-casa .placed-item[data-decor="lampara-pie"]');
     el.dispatchEvent(eventoPuntero('pointerdown', 264, 210));
@@ -493,6 +507,9 @@ async function principal() {
     simularHabitacion().dispatchEvent(eventoPuntero('click', 40, 250));
     await esperar(100);
     afirmar(!$('.placed-bar'), 'tras arrastrar, el fondo no deselecciona');
+    pulsar($('#tab-casa [data-casa-edit]'), 'Terminar tras arrastrar');
+    await esperar(80);
+    afirmar(!$('.casa-editing'), 'Terminar no sale de edición tras arrastrar');
     anotarTexto();
     return 'arrastra, sigue seleccionada y el fondo la suelta';
   });

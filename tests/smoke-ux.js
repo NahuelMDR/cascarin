@@ -9,9 +9,10 @@
  * global y en /tmp. No se instala nada en el repo.
  *
  * Flujo: tutorial completo y repetido sin duplicar el regalo, saltarlo
- * en partida nueva sin que reaparezca, paneles exclusivos, poner y
- * mini-barra, comprar en cada categoría de la Tienda, vender/regalar
- * desde el detalle e inventario vacío que guía a la tienda. Sin inglés
+ * en partida nueva sin que reaparezca, paneles exclusivos, modo Editar
+ * con lista de objetos, poner y mini-barra, comprar en cada categoría
+ * de la Tienda, vender desde el detalle sin ofrecer regalar fuera de
+ * una visita e inventario vacío que guía a la tienda. Sin inglés
  * ni referencias a otros juegos y sin errores de consola.
  */
 const fs = require('node:fs');
@@ -337,17 +338,23 @@ async function principal() {
     return 'Inicio limpio, su tutorial saltado y el de Casa pendiente';
   });
 
-  await paso('casa primera vez: tutorial de 6 pasos completo', async () => {
+  await paso('casa primera vez: tutorial de 7 pasos con modo Editar', async () => {
     await irA('casa');
     const botones = $$('#tab-casa .casa-actions [data-casa-panel]');
     afirmar(botones.map(b => b.dataset.casaPanel).join(',') ===
       'inventario,temas,ambientes,carcasa', 'Casa no tiene sus 4 botones');
     afirmar($('#tab-casa [data-casa-help]'), 'falta la ayuda «?»');
+    afirmar($('#tab-casa [data-casa-edit]') &&
+      /Editar habitación/.test($('#tab-casa [data-casa-edit]').textContent),
+      'falta el botón Editar habitación');
+    afirmar(!$('#tab-casa .placed-item.editable') &&
+      $('#tab-casa .pet-touch'),
+      'fuera de edición los objetos se seleccionan o la mascota no responde');
     const pasoActual = n => {
       const t = $('.tutorial');
       afirmar(t, 'el tutorial desaparece en el paso ' + n);
-      afirmar(t.textContent.includes('Paso ' + n + ' de 6'),
-        'se esperaba el paso ' + n + ' de 6: ' + t.textContent.trim());
+      afirmar(t.textContent.includes('Paso ' + n + ' de 7'),
+        'se esperaba el paso ' + n + ' de 7: ' + t.textContent.trim());
       anotarTexto();
       return t;
     };
@@ -360,43 +367,56 @@ async function principal() {
       leerPartida().tutorials.casa === false, 'marcas del tutorial inesperadas al empezar');
     pulsar($('[data-tutorial-next]'), 'Siguiente al paso 2');
     t = pasoActual(2);
-    afirmar(/Inventario/.test(t.textContent) && /helecho/.test(t.textContent),
-      'paso 2 no anuncia el inventario y el helecho: ' + t.textContent.trim());
+    afirmar(/Editar/.test(t.textContent) && /aparta/.test(t.textContent),
+      'paso 2 no enseña el botón Editar: ' + t.textContent.trim());
+    afirmar($('[data-casa-edit]'), 'paso 2 sin botón Editar que resaltar');
     pulsar($('[data-tutorial-next]'), 'Siguiente al paso 3');
     t = pasoActual(3);
+    afirmar(/Inventario/.test(t.textContent) && /helecho/.test(t.textContent),
+      'paso 3 no anuncia el inventario y el helecho: ' + t.textContent.trim());
     afirmar($('.casa-sheet .casa-sheet-tab.active[data-casa-panel="inventario"]'),
       'paso 3 no abre la hoja de Inventario');
-    afirmar($('[data-tutorial="poner"]'), 'paso 3 sin botón Poner que resaltar');
     pulsar($('[data-tutorial-next]'), 'Siguiente al paso 4');
     t = pasoActual(4);
-    afirmar(!$('.casa-sheet'), 'paso 4 deja la hoja abierta');
-    afirmar($('.placed-item.selected'), 'paso 4 sin objeto seleccionado');
-    afirmar(/Arrastra/.test(t.textContent), 'paso 4 no explica arrastrar');
+    afirmar($('[data-tutorial="poner"]'), 'paso 4 sin botón Poner que resaltar');
+    afirmar(/modo Editar/.test(t.textContent), 'paso 4 no avisa del modo Editar');
     pulsar($('[data-tutorial-next]'), 'Siguiente al paso 5');
     t = pasoActual(5);
-    afirmar($('.placed-bar'), 'paso 5 sin mini-barra');
-    afirmar(/tamaño/.test(t.textContent), 'paso 5 no explica la mini-barra');
+    afirmar(!$('.casa-sheet'), 'paso 5 deja la hoja abierta');
+    afirmar($('.casa-editing') && $('[data-tutorial="en-esta-habitacion"]'),
+      'paso 5 no entra en modo Editar con su lista');
+    afirmar($$('.placed-list-item').length === colocadas().length,
+      'la lista no trae todos los objetos de la habitación');
+    afirmar($('.placed-item.selected[data-decor="alfombra-olas"]'),
+      'paso 5 no selecciona la alfombra desde la lista');
+    afirmar(/alfombra/.test(t.textContent), 'paso 5 no explica elegir la alfombra');
     pulsar($('[data-tutorial-next]'), 'Siguiente al paso 6');
     t = pasoActual(6);
-    afirmar(/Temas y Ambientes/.test(t.textContent), 'paso 6 no habla de Temas y Ambientes');
+    afirmar($('.placed-bar'), 'paso 6 sin mini-barra');
+    afirmar(/Terminar/.test(t.textContent), 'paso 6 no explica Terminar');
+    pulsar($('[data-tutorial-next]'), 'Siguiente al paso 7');
+    t = pasoActual(7);
+    afirmar(/Temas y Ambientes/.test(t.textContent), 'paso 7 no habla de Temas y Ambientes');
     afirmar($('[data-tutorial-next]').textContent.trim() === 'Terminar',
       'el último paso no dice Terminar');
     pulsar($('[data-tutorial-next]'), 'Terminar el tutorial');
     await esperar(120);
     afirmar(!$('.tutorial'), 'el tutorial sigue tras Terminar');
-    afirmar(!$('.casa-sheet') && !$('.placed-bar'),
-      'tras el tutorial queda hoja o mini-barra abierta');
+    afirmar(!$('.casa-sheet') && !$('.placed-bar') && !$('.casa-editing'),
+      'tras el tutorial queda hoja, mini-barra o edición abierta');
+    afirmar($('#tab-casa .pet-touch') && !$('#tab-casa .placed-item.editable'),
+      'tras el tutorial la mascota no vuelve a responder');
     afirmar(leerPartida().tutorials.casa === true, 'terminar no marca el tutorial');
     await irA('inicio');
     await irA('casa');
     afirmar(!$('.tutorial'), 'el tutorial reaparece al volver a Casa');
-    return '6 pasos, helecho único y no reaparece';
+    return '7 pasos, Editar con lista, helecho único y no reaparece';
   });
 
   await paso('repetir el tutorial desde «?» sin duplicar el regalo', async () => {
     pulsar($('[data-casa-help]'), 'ayuda «?» de Casa');
     await esperar(100);
-    afirmar($('.tutorial') && $('.tutorial').textContent.includes('Paso 1 de 6'),
+    afirmar($('.tutorial') && $('.tutorial').textContent.includes('Paso 1 de 7'),
       '«?» no repite el tutorial desde el paso 1');
     afirmar(totalDecor('planta-helecho') === 1,
       'repetir el tutorial duplica el helecho: ' + totalDecor('planta-helecho'));
@@ -513,8 +533,14 @@ async function principal() {
     afirmar(leerPartida().home.inventory['planta-helecho'] === 1,
       'Guardar no devuelve el helecho al inventario');
     afirmar(!$('.placed-bar'), 'la mini-barra sigue tras Guardar');
+    afirmar($('.casa-editing'), 'poner desde el inventario no entra en modo Editar');
+    pulsar($('[data-casa-edit]'), 'Terminar la edición');
+    await esperar(100);
+    afirmar(!$('.casa-editing') && !$$('#tab-casa .placed-item.editable').length &&
+      $('#tab-casa .pet-touch'),
+      'Terminar no sale de edición o la mascota no responde');
     anotarTexto();
-    return 'tamaño, girar, frente/atrás, mover, deseleccionar y guardar';
+    return 'tamaño, girar, frente/atrás, mover, deseleccionar, guardar y Terminar';
   });
 
   await paso('tienda: categorías, comprar en cada una y categoría recordada', async () => {
@@ -590,28 +616,15 @@ async function principal() {
     return 'Hoy, Comida, Semillas, Cocina, Decoración y Accesorios';
   });
 
-  await paso('detalle de tienda: regalar y vender donde aplica', async () => {
+  await paso('detalle de tienda: vender donde aplica y nunca regalar', async () => {
     await irACategoriaTienda('decoracion', 'planta');
-    // Regalar una maceta mía desde el detalle.
     let detalle = abrirDetalleTienda('decor:planta-flores');
     afirmar(detalle.querySelector('[data-detail-place]') &&
-      detalle.querySelector('[data-detail-preview]') &&
-      detalle.querySelector('[data-gift-buy="planta-flores"]'),
-      'el detalle de decoración no trae Poner en casa, Vista previa y Comprar para regalar');
-    const regalar = detalle.querySelector('[data-gift-item="decor:planta-flores"]');
-    afirmar(regalar, 'el detalle no ofrece Regalar uno mío');
-    const macetasAntes = leerPartida().home.inventory['planta-flores'];
-    pulsar(regalar, 'Regalar uno mío');
-    afirmar(await esperarA(() => $('#gift-send')), 'no se abre el modal de regalo');
-    pulsar($('#gift-send'), 'enviar el regalo');
-    await esperar(300);
-    afirmar((leerPartida().home.inventory['planta-flores'] || 0) === macetasAntes - 1,
-      'regalar desde el detalle no resta la unidad');
-    afirmar(leerPartida().counters.giftsSent === 1, 'contador de regalos enviados');
-    afirmar(!$('#gift-send'), 'el modal de regalo no se cierra');
-    // Comprar otra y venderla desde el detalle.
-    await comprar('#tab-tienda [data-buy="decor:planta-flores"]', 'comprar otra maceta');
-    detalle = abrirDetalleTienda('decor:planta-flores');
+      detalle.querySelector('[data-detail-preview]'),
+      'el detalle de decoración no trae Poner en casa y Vista previa');
+    afirmar(!detalle.querySelector('[data-gift-buy], [data-gift-item]') &&
+      !/Regalar/.test(detalle.textContent),
+      'el detalle de decoración ofrece regalar fuera de una visita');
     const venta = detalle.querySelector('[data-detail-sell]');
     afirmar(venta, 'el detalle no ofrece vender uno');
     const monedasAntes = leerPartida().coins;
@@ -622,12 +635,15 @@ async function principal() {
       (leerPartida().home.inventory['planta-flores'] || 0) === invAntes - 1,
       'vender desde el detalle no suma monedas ni resta inventario');
     afirmar($('.modal.shop-detail'), 'el detalle no se refresca tras vender');
+    afirmar(!$('.modal.shop-detail [data-gift-buy], .modal.shop-detail [data-gift-item]'),
+      'al refrescar el detalle aparece regalar');
     $('[data-detail-close]').click();
-    // Comida: vender y regalar en el detalle; se vende una.
+    // Comida: vender en el detalle, sin regalar.
     await irACategoriaTienda('comida');
     detalle = abrirDetalleTienda('basic:food');
-    afirmar(detalle.querySelector('[data-gift-item="comida:food"]'),
-      'el detalle de comida no ofrece regalar');
+    afirmar(!detalle.querySelector('[data-gift-item]') &&
+      !/Regalar/.test(detalle.textContent),
+      'el detalle de comida ofrece regalar fuera de una visita');
     const comidaAntes = leerPartida().inventory.food;
     const monedasComida = leerPartida().coins;
     pulsar(detalle.querySelector('[data-detail-sell]'), 'vender una comida');
@@ -635,18 +651,19 @@ async function principal() {
     afirmar(leerPartida().inventory.food === comidaAntes - 1 &&
       leerPartida().coins > monedasComida, 'vender comida desde el detalle falla');
     $('[data-detail-close]').click();
-    // Semilla poseída: regalar y vender en el detalle.
+    // Semilla poseída: vender en el detalle, sin regalar.
     await irACategoriaTienda('semillas');
     const semilla = Object.entries(leerPartida().inventory.seeds)
       .find(([, n]) => n > 0);
     afirmar(semilla, 'no hay semilla poseída para su detalle');
     detalle = abrirDetalleTienda('seed:' + semilla[0]);
-    afirmar(detalle.querySelector('[data-gift-item="semilla:' + semilla[0] + '"]') &&
-      detalle.querySelector('[data-detail-sell]'),
-      'el detalle de semilla no ofrece regalar y vender');
+    afirmar(detalle.querySelector('[data-detail-sell]') &&
+      !detalle.querySelector('[data-gift-item]') &&
+      !/Regalar/.test(detalle.textContent),
+      'el detalle de semilla ofrece regalar o no ofrece vender');
     $('[data-detail-close]').click();
     anotarTexto();
-    return 'regalo enviado y ventas desde el detalle';
+    return 'ventas desde el detalle y ningún Regalar en la Tienda';
   });
 
   await paso('inventario vacío guía a la tienda; sin objeto libre, el tutorial también', async () => {
@@ -674,7 +691,7 @@ async function principal() {
     afirmar(!$('#tab-tienda').hidden &&
       $('#tab-tienda [data-tienda-cat="decoracion"].active'),
       'Ir a la tienda no abre Tienda→Decoración');
-    // Sin objeto libre y regalo ya entregado: el paso 3 guía a la tienda.
+    // Sin objeto libre y regalo ya entregado: el paso 4 guía a la tienda.
     await recargar(partida => {
       partida.home.inventory = { 'pared-crema': 1 };
       partida.tutorials = { inicio: true, jugar: true, tienda: true, huerto: true,
@@ -686,11 +703,12 @@ async function principal() {
       'con el regalo ya entregado se duplica el helecho');
     pulsar($('[data-tutorial-next]'), 'paso 2 del tutorial');
     pulsar($('[data-tutorial-next]'), 'paso 3 del tutorial');
+    pulsar($('[data-tutorial-next]'), 'paso 4 del tutorial');
     await esperar(100);
-    afirmar($('.tutorial').textContent.includes('Paso 3 de 6'),
-      'no se llega al paso 3: ' + $('.tutorial').textContent.trim());
+    afirmar($('.tutorial').textContent.includes('Paso 4 de 7'),
+      'no se llega al paso 4: ' + $('.tutorial').textContent.trim());
     afirmar($('[data-tutorial-shop]'),
-      'sin objeto libre el paso 3 no ofrece Ir a la tienda');
+      'sin objeto libre el paso 4 no ofrece Ir a la tienda');
     pulsar($('[data-tutorial-shop]'), 'Ir a la tienda desde el tutorial');
     await esperar(120);
     afirmar(!$('#tab-tienda').hidden &&

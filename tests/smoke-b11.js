@@ -10,9 +10,9 @@
  *
  * Flujo: Tienda→Decoración comprar -> tutorial saltado -> inventario ->
  * poner -> arrastrar y mini-barra (Mover/girar/tamaño/frente/guardar) ->
- * regalar desde el detalle -> aceptar el regalo de ejemplo -> ayudar
- * regando -> comprar para regalar desde el detalle de Tienda. Sin inglés
- * y sin referencias a otros juegos.
+ * regalar solo dentro de una visita -> aceptar el regalo de ejemplo ->
+ * ayudar regando -> comprar una pieza para regalar dentro de otra
+ * visita. Sin inglés y sin referencias a otros juegos.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -424,7 +424,7 @@ async function principal() {
     return 'Mover, girar, tamaño, frente/atrás y guardar';
   });
 
-  await paso('regalar decoración a un vecino desde el detalle del inventario', async () => {
+  await paso('regalar decoración solo dentro de una visita', async () => {
     await abrirPanelCasa('inventario');
     const tarjeta = $('[data-inventory="planta-flores"]');
     afirmar(tarjeta, 'falta la maceta en el inventario');
@@ -433,19 +433,27 @@ async function principal() {
     afirmar($('[data-place-decor="planta-flores"]') &&
       $('[data-sell-decor="planta-flores"]'),
       'el detalle del inventario no ofrece Poner/Vender');
-    pulsar($('[data-gift-item="decor:planta-flores"]'), 'Regalar en el detalle');
-    const modal = await esperarA(() => $('#gift-send'));
-    afirmar(modal, 'modal de regalo con amigo y frase');
-    afirmar($('#gift-friend') && $('#gift-phrase') && $('#gift-code'),
-      'amigo de la lista o por código, y frase cerrada');
+    afirmar(!$('[data-gift-item]') && !/Regalar/.test($('.casa-sheet').textContent),
+      'el inventario propio ofrece regalar fuera de una visita');
+    await irA('visitas');
+    const vecinos = $$('#tab-visitas [data-visit]');
+    afirmar(vecinos.length >= 2, 'vecinos de ejemplo para visitar');
+    pulsar(vecinos[0], 'visitar al primer vecino');
+    afirmar(await esperarA(() => $('.modal .room')), 'visita del primer vecino');
+    afirmar($('.modal [data-gift="decor:planta-flores"]') &&
+      $('#visit-gift-phrase') && $('#visit-gift-buy-decor'),
+      'la visita no ofrece regalar lo tuyo o comprar una pieza');
     anotarTexto();
-    pulsar($('#gift-send'), 'enviar regalo');
-    await esperar(250);
+    pulsar($('.modal [data-gift="decor:planta-flores"]'), 'regalar la maceta en la visita');
+    await esperar(300);
     const partida = leerPartida();
     afirmar(partida.home.inventory['planta-flores'] === 1, 'pierde la unidad regalada');
     afirmar(partida.counters.giftsSent === 1, 'contador de regalos enviados');
-    afirmar(!$('#gift-send'), 'el modal se cierra tras enviar');
+    afirmar($('.modal .bubble').textContent.includes('regalo'),
+      'el anfitrión no reacciona al regalo');
     afirmar(partida.social.guestbook.length >= 1, 'el vecino devuelve el gesto al libro');
+    pulsar($('#visit-close'), 'cerrar visita');
+    await esperar(100);
     return textoToast();
   });
 
@@ -490,28 +498,36 @@ async function principal() {
     return 'ayuda regando con reacción y tope';
   });
 
-  await paso('tienda: comprar para regalar desde el detalle va directo a su bandeja', async () => {
+  await paso('comprar una pieza para regalar dentro de la visita', async () => {
     await irA('tienda');
     await irACategoriaTienda('decoracion', 'luz');
     afirmar($('#tab-tienda').textContent.includes('Tienes'),
       'la tienda muestra «Tienes N»');
     const detalle = abrirDetalleTienda('decor:luz-guirnalda');
-    const boton = detalle.querySelector('[data-gift-buy="luz-guirnalda"]');
-    afirmar(boton, 'botón «Comprar para regalar» en el detalle de decoración');
-    pulsar(boton, 'comprar guirnalda para regalar');
-    afirmar(await esperarA(() => $('#gift-send')), 'modal de regalo desde la tienda');
-    // Segundo amigo de la lista (al primero ya le regalamos hoy).
-    const selector = $('#gift-friend');
-    if (selector.options.length > 1) selector.selectedIndex = 1;
+    afirmar(!detalle.querySelector('[data-gift-buy], [data-gift-item]') &&
+      !/Regalar/.test(detalle.textContent),
+      'el detalle de la Tienda ofrece regalar fuera de una visita');
+    pulsar($('[data-detail-close]'), 'cerrar detalle de la guirnalda');
+    await irA('visitas');
+    const vecinos = $$('#tab-visitas [data-visit]');
+    afirmar(vecinos.length >= 2, 'segundo vecino de ejemplo');
+    pulsar(vecinos[1], 'visitar al segundo vecino');
+    afirmar(await esperarA(() => $('#visit-gift-buy-decor')),
+      'la visita no ofrece comprar una pieza para regalar');
+    $('#visit-gift-buy-decor').value = 'luz-guirnalda';
     const monedasAntes = leerPartida().coins;
     const inventarioAntes = leerPartida().home.inventory['luz-guirnalda'] || 0;
-    pulsar($('#gift-send'), 'enviar regalo comprado');
+    pulsar($('[data-gift-buy-visit]'), 'comprar guirnalda y regalarla en la visita');
     await esperar(300);
     const partida = leerPartida();
     afirmar(partida.coins < monedasAntes, 'paga la pieza');
     afirmar((partida.home.inventory['luz-guirnalda'] || 0) === inventarioAntes,
       'no entra en tu inventario');
     afirmar(partida.counters.giftsSent === 2, 'segundo regalo del día');
+    afirmar($('.modal .bubble').textContent.includes('regalo'),
+      'el segundo anfitrión no reacciona al regalo');
+    pulsar($('#visit-close'), 'cerrar segunda visita');
+    await esperar(100);
     return textoToast();
   });
 

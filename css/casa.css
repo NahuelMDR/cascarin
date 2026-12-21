@@ -1235,3 +1235,75 @@ button.theme-card:focus-visible,
 .room-modal .room-name-chip{min-height:34px;padding:5px 9px}
 .room-modal input[type=text]{padding:8px 10px}
 .room-modal .sheet-actions{margin-top:10px}
+
+/* ---------- Modo Editar de Casa ----------
+   Fuera de edición los objetos son solo decoración y la mascota
+   responde al toque. Dentro, la mascota se aparta a un lado, se
+   atenúa y deja pasar todos los toques; la lista «En esta
+   habitación» permite elegir también lo que esté tapado. */
+.casa-edit-row{display:flex;margin-top:10px;max-width:100%}
+.casa-edit-btn{
+  flex:1 1 auto;min-height:48px;border-radius:18px;
+  font-size:16px;font-weight:900;
+  box-shadow:0 4px 14px rgba(36,80,55,.18);
+}
+.casa-editing{
+  margin-top:10px;padding:10px;max-width:100%;
+  background:#eafaf0;border:2px solid var(--accent);border-radius:20px;
+  box-shadow:0 4px 14px rgba(36,80,55,.14);
+}
+.casa-editing-head{
+  display:flex;align-items:center;gap:8px;min-width:0;
+}
+.casa-editing-head strong{flex:0 0 auto;font-size:16px}
+.casa-editing-head span{
+  flex:1 1 auto;min-width:0;font-size:13px;color:var(--muted);
+  overflow-wrap:anywhere;
+}
+.casa-editing-head .btn{flex:0 0 auto;min-height:42px}
+.casa-editing h3{margin:10px 0 7px;font-size:15px}
+.placed-list{
+  display:flex;gap:8px;max-width:100%;overflow-x:auto;overflow-y:hidden;
+  padding:2px 2px 8px;overscroll-behavior-x:contain;
+  -webkit-overflow-scrolling:touch;scrollbar-width:thin;
+}
+.placed-list-item{
+  flex:0 0 76px;min-height:82px;padding:7px 4px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  border:2px solid var(--line);border-radius:16px;background:#fff;
+  font:inherit;color:var(--ink);cursor:pointer;text-align:center;
+}
+.placed-list-item .decor-img{width:42px;height:42px}
+.placed-list-item .decor-swatch{width:44px;height:36px}
+.placed-list-item span:last-child{
+  max-width:100%;font-size:11.5px;font-weight:800;line-height:1.15;
+  overflow-wrap:anywhere;
+}
+.placed-list-item.active{
+  border-color:var(--accent);background:#dff6e8;
+  box-shadow:0 0 0 2px #fff,0 0 0 5px var(--accent);
+}
+.placed-list-item:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.placed-list-empty{margin:4px 0 2px;color:var(--muted);font-size:14px}
+.room.editing-room{outline:3px solid var(--accent);outline-offset:-3px}
+.room.editing-room .room-pet.editing-pet{
+  left:16%;bottom:8px;z-index:30;
+  transform:translateX(-50%) scale(.62);transform-origin:50% 100%;
+  opacity:.68;pointer-events:none;
+}
+.room.editing-room .room-pet.editing-pet .pet-touch{pointer-events:none}
+.room.editing-room .room-pet.editing-pet .bubble,
+.room.editing-room .room-pet.editing-pet .room-name{display:none}
+@media(max-width:340px){
+  .casa-editing{padding:9px}
+  .casa-editing-head span{display:none}
+  .placed-list-item{flex-basis:70px;min-height:78px}
+}
+@media(prefers-reduced-motion:reduce){
+  .room.editing-room .room-pet.editing-pet{transition:none}
+}
+
+/* Regalar solo dentro de la visita: bandeja propia con desplazamiento
+   interno si hay muchas cosas y compra de una pieza en el mismo modal. */
+.modal h4{margin:14px 0 7px;font-size:15px}
+.gift-tray{max-height:190px;overflow-y:auto;padding:2px;overscroll-behavior:contain}
