@@ -7,6 +7,18 @@ cuando ya haya jugadores con cascarines adultos). Cada paquete debe
 conservar partidas, ir en castellano, sin spoilers («?» en lo no
 descubierto) y verificarse en móvil antes de entregar.
 
+## Dirección de arte (decisión de Nahuel, 21-12-2026)
+
+**Estilo moderno pulido como identidad de Cascarín, nada de pixelado.**
+Formas redondeadas, colores suaves, sombras y animaciones fluidas, pensado
+para atraer también a gente nueva y no solo a nostálgicos. La nostalgia se
+busca con las **mecánicas** (cuidar, eclosionar a toques, evolucionar,
+visitar) y con la **carcasa de juguete** de la escena, no con pixel art.
+No se hará tema «clásico pixelado» desbloqueable ni se copiará el arte de
+Tamaweb/Tamagotchi: todo el arte es original y en esta línea moderna. Los
+temas futuros (carcasas del paquete B) serán variantes modernas de color y
+decoración, no cambios a pixel art.
+
 ## B. Casa, decoración y carcasas
 
 - Habitación decorable: fondos, muebles y objetos comprables y

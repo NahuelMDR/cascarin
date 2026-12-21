@@ -9,6 +9,7 @@
   const dayKey=(t=Date.now())=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(t));
   function seeded(str){let h=2166136261;for(let i=0;i<str.length;i++){h^=str.charCodeAt(i);h=Math.imul(h,16777619)}return()=>{h=Math.imul(h^h>>>15,2246822507);h=Math.imul(h^h>>>13,3266489909);return((h^h>>>16)>>>0)/4294967296}}
   function shuffle(arr,rnd){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+  const HATCH_TAPS=5; // toques para romper el huevo y nacer
   const levelFromXp=xp=>Math.floor(Math.sqrt(Math.max(0,xp)/40))+1;
   const xpForLevel=l=>40*(l-1)*(l-1);
   function stageFromXp(xp){let s=D.STAGES[0];for(const st of D.STAGES)if(xp>=st.xp)s=st;return s}
@@ -44,7 +45,7 @@
   }
   function createState(name,color,now=Date.now()){
     const s={schema:1,createdAt:now,lastSeen:now,coins:120,
-      pet:{name:(name||'Pipo').slice(0,18),color:color||'menta',hatched:false,xp:0,level:1,stage:'bebe',variant:'clasica',
+      pet:{name:(name||'Pipo').slice(0,18),color:color||'menta',hatched:false,hatchTaps:0,xp:0,level:1,stage:'bebe',variant:'clasica',
         stats:{hunger:78,joy:75,energy:82,hygiene:85,health:95},sleeping:false,sick:false,poops:0,accessory:null},
       inventory:{food:3,sweet:2,medicine:1,fertilizer:1,seeds:{lechuga:3,zanahoria:2},ingredients:{},dishes:{},specials:{},accessories:[]},
       garden:Array.from({length:6},(_,i)=>({unlocked:i<4,crop:null,plantedAt:0,readyAt:0,wateredUntil:0,announced:false})),
@@ -60,6 +61,11 @@
     const base=createState(s.pet.name,s.pet.color,s.createdAt||now);
     const out={...base,...s,pet:{...base.pet,...s.pet,stats:{...base.pet.stats,...(s.pet.stats||{})}},
       inventory:{...base.inventory,...(s.inventory||{})},profile:{...base.profile,...(s.profile||{})}};
+    // Migración: partidas anteriores a la eclosión por toques no traen
+    // hatchTaps. Si ya nació, se marca completo; si no, empieza en 0 y el
+    // progreso parcial guardado se conserva tal cual al recargar.
+    out.pet.hatchTaps=out.pet.hatched?HATCH_TAPS
+      :Math.max(0,Math.min(HATCH_TAPS-1,Math.floor(out.pet.hatchTaps)||0));
     ensureDaily(out,now);return out;
   }
   function addXp(s,amount,now,msgs){
@@ -142,9 +148,21 @@
     if(p.wateredUntil>p.plantedAt)ready-=Math.min(total/3,(p.wateredUntil-p.plantedAt)/3);
     return ready;
   }
-  function hatch(s,now){const msgs=[];if(s.pet.hatched)return{ok:false,msgs:['Ya ha eclosionado.']};
+  const HATCH_REACTIONS=['Toc, toc… ¡algo se mueve dentro!','¡Se mueve! Otra vez…',
+    '¡Se oye un pío!','¡Ya casi sale! Un toque más…'];
+  // Cada llamada es un toque al huevo. Las grietas (hatchTaps) se guardan en
+  // el estado; al llegar a HATCH_TAPS nace y la recompensa/diario se dan una
+  // sola vez: toques posteriores no duplican nada.
+  function hatch(s,now=Date.now()){const msgs=[];
+    if(s.pet.hatched)return{ok:false,hatched:true,taps:HATCH_TAPS,msgs:['Ya ha eclosionado.']};
+    s.pet.hatchTaps=Math.min(HATCH_TAPS,(Math.floor(s.pet.hatchTaps)||0)+1);
+    s.lastSeen=now;
+    if(s.pet.hatchTaps<HATCH_TAPS)
+      return{ok:true,hatched:false,taps:s.pet.hatchTaps,remaining:HATCH_TAPS-s.pet.hatchTaps,
+        msgs:[HATCH_REACTIONS[s.pet.hatchTaps-1]]};
     s.pet.hatched=true;addXp(s,10,now,msgs);diary(s,'¡'+s.pet.name+' ha eclosionado!',now);
-    msgs.unshift('¡Hola! Soy '+s.pet.name+' 🐣');return{ok:true,msgs}}
+    msgs.unshift('¡Hola! Soy '+s.pet.name+' 🐣');
+    return{ok:true,hatched:true,taps:HATCH_TAPS,remaining:0,msgs}}
   function care(s,action,now=Date.now()){
     const msgs=[];applyTime(s,now);const st=s.pet.stats,inv=s.inventory;
     if(!s.pet.hatched)return hatch(s,now);
@@ -347,7 +365,7 @@
     return {petName:s.pet.name,color:s.pet.color,stage:s.pet.stage,variant:s.pet.variant,
       level:s.pet.level,accessory:s.pet.accessory,mood:mood(s).face,hatched:s.pet.hatched};
   }
-  return {clamp,dayKey,levelFromXp,xpForLevel,stageFromXp,dominantSkill,createState,normalize,applyTime,
+  return {clamp,dayKey,HATCH_TAPS,levelFromXp,xpForLevel,stageFromXp,dominantSkill,createState,normalize,applyTime,
     hatch,care,buy,sell,equip,priceOf,plant,water,fertilize,harvest,expandGarden,cropProgress,cropReadyAt,
     canCook,cook,feedDish,claimMission,minigameFinish,mood,publicSnapshot,ensureDaily,diary};
 });

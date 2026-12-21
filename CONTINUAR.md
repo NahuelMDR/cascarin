@@ -34,8 +34,10 @@ Para retomar el proyecto sin contexto previo. Lee antes `AGENTS.md`
 - [ ] Solo desplegar con el OK de Nahuel.
 
 ### 4. Verificación en producción (con dos cuentas si es posible)
-- [ ] Abrir la URL pública en el móvil de Nahuel: crear cascarín, cuidados,
-      un minijuego, plantar/regar.
+- [ ] Abrir la URL pública en el móvil de Nahuel: crear cascarín, tocar el
+      huevo hasta que nazca (grietas, sacudida, cáscara partida), cuidados,
+      un minijuego, plantar/regar. Arte moderno pulido, nada de pixelado
+      (decisión de Nahuel; ver `docs/ROADMAP.md`).
 - [ ] Entrar con Google, jugar, abrir en otro navegador con la misma
       cuenta y comprobar que la partida sincroniza.
 - [ ] Activar perfil público en dos cuentas y visitarse; dejar caricia y

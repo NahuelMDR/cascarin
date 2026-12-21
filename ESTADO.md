@@ -12,7 +12,20 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
 
 - **Juego completo en castellano**, pestañas Inicio, Jugar, Tienda, Huerto,
   Ficha y Visitas:
-  - Crear cascarín con nombre y color, eclosión, estadísticas
+  - Crear cascarín con nombre y color, **eclosión interactiva a toques**
+    (21-12-2026): huevo original en SVG con el color elegido, 5 pulsaciones
+    con grietas progresivas, sacudida creciente, trocitos de cáscara,
+    bocadillo que reacciona y progreso con puntos; al último toque la
+    cáscara se parte en dos mitades, el bebé salta con hojas/confeti suave
+    y respeta `prefers-reduced-motion`. Las grietas se guardan en el estado
+    (`pet.hatchTaps`, con migración en `normalize()`), así que recargar a
+    mitad no reinicia; recompensa y diario de nacimiento una sola vez.
+    Botón real accesible con teclado y zona táctil grande.
+  - **Dirección de arte (decisión de Nahuel, 21-12-2026)**: estilo moderno
+    pulido como identidad, **nada de pixelado** ni tema pixelado
+    desbloqueable; la nostalgia va en las mecánicas y la carcasa de
+    juguete, no en pixel art. Detalle en `docs/ROADMAP.md`.
+  - Estadísticas
     (hambre/alegría/energía/higiene/salud) con paso del tiempo amable por
     pasos horarios, cuidados (comer, dulce, caricia, limpiar, baño,
     dormir/despertar, medicina), XP/niveles y evolución
@@ -45,15 +58,20 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
 
 ## Verificado (21-12-2026)
 
-- `node tests/logic.test.js`: **10 pruebas superadas** (crear/eclosionar,
-  cuidados y deseo, paso del tiempo, tienda y venta sin bucle, huerto y
-  cocina completos, misiones sin duplicar, minijuego y tope diario,
-  evolución con variante, rasgos/favorito, migración de estados).
+- `node tests/logic.test.js`: **11 pruebas superadas** (eclosión a toques
+  con grietas guardadas al recargar y recompensa única, migración de
+  partidas anteriores a los toques, cuidados y deseo, paso del tiempo,
+  tienda y venta sin bucle, huerto y cocina completos, misiones sin
+  duplicar, minijuego y tope diario, evolución con variante,
+  rasgos/favorito, migración de estados).
 - Sintaxis de todos los JS comprobada con `node --check`.
 - Servido en local (`python3 -m http.server`): `index.html`, CSS y JS
   responden 200.
-- Prueba de humo ejecutando la app real en jsdom (19 comprobaciones):
-  creación, eclosión, bocadillo, comer, pestañas Huerto/Tienda/Ficha,
+- Prueba de humo ejecutando la app real en jsdom (36 comprobaciones):
+  creación, eclosión a toques (huevo SVG sin emoji, botón real con foco
+  conservado, grietas y progreso por pulsación, bocadillo que reacciona,
+  grietas guardadas a mitad, nacimiento con salto, cáscara partida y
+  confeti), bocadillo, comer, pestañas Huerto/Tienda/Ficha,
   plantar y regar, rasgos con «?», visitas de ejemplo, visita en lectura,
   caricia local, minijuego de estrellas a pantalla completa y salir,
   serpiente abierta con tecla W, guardado en `localStorage`, sin textos en
@@ -64,7 +82,10 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
 - **Navegador real con tamaño móvil/escritorio**: el entorno de
   construcción no tenía Chromium; jsdom no pinta, así que el desbordamiento
   visual y la belleza en pantalla real quedan por confirmar en el móvil de
-  Nahuel tras publicar (el CSS es responsive y compacto por diseño).
+  Nahuel tras publicar (el CSS es responsive y compacto por diseño). Esto
+  incluye la animación de eclosión: secuencia y estados están probados en
+  jsdom, pero el aspecto del huevo, las grietas y el salto no se han visto
+  pintados en un navegador real ni con el dedo.
 - **Gesto de deslizar en la serpiente** con el dedo: implementado igual que
   en el prototipo que Nahuel ya confirmó, pero no simulado aquí.
 - **Supabase/Google en vivo**: SQL sin ejecutar, OAuth sin conectar,

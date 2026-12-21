@@ -5,7 +5,7 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let state = null, tab = 'inicio', selectedSeed = 'lechuga', neighbors = null, saveTimer = null;
-  let createColor = 'menta';
+  let createColor = 'menta', justHatched = false;
 
   function petSvg(pet, moodFace) {
     const c = D.COLORS.find(x => x.id === pet.color) || D.COLORS[0];
@@ -43,15 +43,64 @@
       (acc ? '<text x="100" y="42" font-size="38" text-anchor="middle">' + acc.icon + '</text>' : '') +
       '</g></svg>';
   }
+  // Huevo original dibujado en SVG con el color elegido. Las grietas se
+  // añaden por capas según los toques guardados (0..HATCH_TAPS-1).
+  function eggSvg(pet) {
+    const c = D.COLORS.find(x => x.id === pet.color) || D.COLORS[0];
+    const taps = Math.max(0, Math.min(L.HATCH_TAPS - 1, pet.hatchTaps || 0));
+    const cracks = [
+      'M100 34 l-9 14 l12 8 l-8 13',
+      'M91 48 l-17 6 l7 12 M103 56 l18 -3 l-6 13',
+      'M95 69 l-13 12 l15 7 l-9 14 M88 81 l-19 3 l8 11',
+      'M97 88 l14 11 l-13 9 l10 13 M111 99 l19 5 l-9 11 M87 102 l-16 9 l11 8'
+    ];
+    return '<svg class="egg-svg" viewBox="0 0 200 210" aria-hidden="true" focusable="false">' +
+      '<defs><clipPath id="egg-clip"><path d="M100 14 C128 14 158 74 158 124 C158 168 133 192 100 192 ' +
+      'C67 192 42 168 42 124 C42 74 72 14 100 14 Z"/></clipPath></defs>' +
+      '<ellipse cx="100" cy="196" rx="58" ry="10" fill="rgba(47,90,55,.25)"/>' +
+      '<path d="M100 14 C128 14 158 74 158 124 C158 168 133 192 100 192 ' +
+      'C67 192 42 168 42 124 C42 74 72 14 100 14 Z" fill="' + c.belly + '"/>' +
+      '<g clip-path="url(#egg-clip)">' +
+      '<ellipse cx="68" cy="88" rx="21" ry="15" fill="' + c.body + '" opacity=".75" transform="rotate(-24 68 88)"/>' +
+      '<ellipse cx="134" cy="112" rx="24" ry="17" fill="' + c.body + '" opacity=".75" transform="rotate(20 134 112)"/>' +
+      '<ellipse cx="88" cy="152" rx="19" ry="13" fill="' + c.body + '" opacity=".65" transform="rotate(-14 88 152)"/>' +
+      '<circle cx="118" cy="58" r="10" fill="' + c.body + '" opacity=".7"/>' +
+      '<circle cx="58" cy="132" r="8" fill="' + c.cheek + '" opacity=".8"/>' +
+      '<ellipse cx="76" cy="62" rx="13" ry="30" fill="#ffffff" opacity=".55" transform="rotate(-16 76 62)"/>' +
+      '</g>' +
+      '<path d="M100 14 C128 14 158 74 158 124 C158 168 133 192 100 192 ' +
+      'C67 192 42 168 42 124 C42 74 72 14 100 14 Z" fill="none" stroke="' + c.dark +
+      '" stroke-width="4" stroke-linejoin="round"/>' +
+      cracks.slice(0, taps).map(d => '<path class="egg-crack" d="' + d + '"/>').join('') +
+      '<path d="M52 190 q48 16 96 0 M62 198 q38 10 76 0" stroke="#a9743f" stroke-width="6" ' +
+      'fill="none" stroke-linecap="round"/>' +
+      '</svg>';
+  }
+  function shellHalvesHtml(pet) {
+    const c = D.COLORS.find(x => x.id === pet.color) || D.COLORS[0];
+    const half = side => '<svg class="shell-half ' + side + '" viewBox="0 0 90 60" aria-hidden="true">' +
+      '<path d="M6 14 L22 26 L36 13 L50 27 L64 14 L84 22 C82 44 64 56 45 56 C24 56 8 40 6 14 Z" ' +
+      'fill="' + c.belly + '" stroke="' + c.dark + '" stroke-width="4" stroke-linejoin="round"/>' +
+      '<ellipse cx="34" cy="38" rx="13" ry="8" fill="' + c.body + '" opacity=".7"/></svg>';
+    return '<div class="shells" aria-hidden="true">' + half('left') + half('right') + '</div>';
+  }
+  function confettiHtml() {
+    const pieces = ['🍃', '🌸', '✨', '🍃', '🌼', '✨', '🍃', '🌸'];
+    return '<div class="confetti" aria-hidden="true">' + pieces.map((p, i) =>
+      '<span style="--x:' + (8 + i * 12) + '%;--d:' + (i * 0.12) + 's">' + p + '</span>').join('') + '</div>';
+  }
   function sceneHtml(pet, moodFace, bubbleText, poops) {
     const hour = new Date().getHours(), night = hour < 7 || hour >= 21;
+    const newborn = justHatched && pet.hatched !== false;
     return '<div class="scene ' + (night ? 'night' : 'day') + '">' +
       '<div class="sunmoon">' + (night ? '🌙' : '☀️') + '</div>' +
       (night ? '' : '<div class="rainbow">🌈</div>') +
       '<div class="tree">🌳</div><div class="hill"></div>' +
-      '<div class="pet-wrap">' +
+      (newborn ? confettiHtml() : '') +
+      '<div class="pet-wrap' + (newborn ? ' newborn' : '') + '">' +
       (bubbleText ? '<div class="bubble">' + esc(bubbleText) + '</div>' : '') +
       petSvg(pet, moodFace) +
+      (newborn ? shellHalvesHtml(pet) : '') +
       '<div class="pet-name">' + esc(pet.name || pet.petName) + '</div></div>' +
       (poops ? '<div class="poops">' + '💩'.repeat(Math.min(4, poops)) + '</div>' : '') +
       '<div class="flowers">🌼🌸🌻🌷🌼</div></div>';
@@ -76,6 +125,37 @@
     }, 600);
   }
   function act(result) { toast(result.msgs); save(); render(); }
+  function shellBits(stage, amount) {
+    if (!stage) return;
+    for (let i = 0; i < amount; i++) {
+      const bit = document.createElement('span');
+      bit.className = 'shell-bit'; bit.setAttribute('aria-hidden', 'true');
+      bit.style.setProperty('--dx', (Math.random() * 130 - 65) + 'px');
+      bit.style.setProperty('--dy', (-30 - Math.random() * 70) + 'px');
+      bit.style.setProperty('--rot', (Math.random() * 260 - 130) + 'deg');
+      bit.style.left = (38 + Math.random() * 24) + '%';
+      bit.style.top = (30 + Math.random() * 25) + '%';
+      stage.appendChild(bit);
+      setTimeout(() => bit.remove(), 950);
+    }
+  }
+  function tapEgg() {
+    const result = L.hatch(state, Date.now());
+    save(); // las grietas quedan guardadas aunque recargue a mitad
+    if (result.hatched) {
+      justHatched = true;
+      toast(result.msgs); render();
+      setTimeout(() => { justHatched = false; if (tab === 'inicio') render(); }, 4200);
+      return;
+    }
+    render();
+    const btn = $('#egg');
+    if (btn) {
+      btn.focus({ preventScroll: true }); // seguir con Enter/Espacio sin perder el foco
+      btn.classList.add('just-tapped');
+      shellBits($('#egg-stage'), 4 + result.taps * 2);
+    }
+  }
   function renderSync() {
     $('#sync-label').textContent = S.status().label;
     $('#coins').textContent = '🪙 ' + (state ? state.coins : 0);
@@ -99,11 +179,22 @@
     if (!state) { renderCreate(el); return; }
     const pet = state.pet, mood = L.mood(state), st = pet.stats;
     if (!pet.hatched) {
-      el.innerHTML = '<div class="scene day"><div class="sunmoon">☀️</div><div class="tree">🌳</div>' +
-        '<div class="pet-wrap"><div class="bubble">Toc, toc… toca el huevo para que nazca ' + esc(pet.name) + '</div>' +
-        '<div class="egg" id="egg" role="button" aria-label="Eclosionar">🥚</div>' +
-        '<div class="pet-name">' + esc(pet.name) + '</div></div><div class="flowers">🌼🌸🌻🌷🌼</div></div>';
-      $('#egg').addEventListener('click', () => act(L.hatch(state, Date.now())));
+      const taps = Math.max(0, Math.min(L.HATCH_TAPS - 1, pet.hatchTaps || 0));
+      const reactions = ['Toc, toc… toca el huevo para que nazca ' + pet.name,
+        'Toc, toc… ¡algo se mueve dentro!', '¡Se mueve! Otra vez…',
+        '¡Se oye un pío!', '¡Ya casi sale! Un toque más…'];
+      const dots = Array.from({ length: L.HATCH_TAPS }, (_, i) =>
+        '<i class="' + (i < taps ? 'on' : '') + '"></i>').join('');
+      el.innerHTML = '<div class="scene day"><div class="sunmoon">☀️</div><div class="rainbow">🌈</div>' +
+        '<div class="tree">🌳</div><div class="hill"></div>' +
+        '<div class="pet-wrap egg-wrap"><div class="bubble" aria-live="polite">' + esc(reactions[taps]) + '</div>' +
+        '<button type="button" class="egg-btn shake-' + taps + '" id="egg" ' +
+        'aria-label="Tocar el huevo de ' + esc(pet.name) + '. Progreso: ' + taps + ' de ' + L.HATCH_TAPS + ' toques">' +
+        '<span class="egg-stage" id="egg-stage">' + eggSvg(pet) + '</span></button>' +
+        '<div class="egg-dots" aria-hidden="true">' + dots + '</div>' +
+        '<div class="pet-name">' + esc(pet.name) + '</div></div>' +
+        '<div class="flowers">🌼🌸🌻🌷🌼</div></div>';
+      $('#egg').addEventListener('click', tapEgg);
       return;
     }
     const stage = D.STAGES.find(x => x.id === pet.stage);
@@ -111,7 +202,8 @@
     const pct = Math.min(100, Math.round((pet.xp - curXp) / Math.max(1, nextXp - curXp) * 100));
     const bonus = state.bonus && state.bonus.until > Date.now()
       ? '<span class="badge">✨ Bonus de ' + esc(state.bonus.type) + ' activo</span>' : '';
-    el.innerHTML = sceneHtml(pet, mood.face, mood.text, pet.poops) + wishHtml() +
+    el.innerHTML = sceneHtml(pet, mood.face,
+      justHatched ? '¡Hola! Soy ' + pet.name + ' 🐣' : mood.text, pet.poops) + wishHtml() +
       '<div class="card"><div class="spread"><strong>' + esc(pet.name) + '</strong>' +
       '<span class="badge">' + stage.name + ' ' + D.VARIANTS[pet.variant].name + ' · Nivel ' + pet.level + '</span></div>' +
       '<div class="progress" style="margin-top:8px"><i style="width:' + pct + '%"></i></div>' +
