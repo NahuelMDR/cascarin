@@ -48,10 +48,31 @@ Para retomar el proyecto sin contexto previo. Lee antes `AGENTS.md`
 
 ## Después de publicar
 
-1. Paquete B (casa/decoración/carcasas) — ver `docs/ROADMAP.md`.
-2. Paquete C (lugares/clima/eventos).
-3. Paquete E (más minijuegos).
-4. Paquete D (escuela/trabajos/vacaciones).
+Orden reordenado el 21-12-2026 tras analizar Tamaweb y Pet Society
+(detalle, ideas priorizadas y lista negra de qué no copiar en
+`docs/ANALISIS-TAMAWEB.md` y `docs/ANALISIS-PET-SOCIETY.md`; resumen y
+paquetes en `docs/ROADMAP.md`). Arte moderno del todo, nada de pixelado
+(decisión de Nahuel).
+
+1. **Transversal inmediato**: pausa amable/vacaciones gratis, misiones
+   acumulables, regreso sin castigo, novedades internas, brújula de
+   evolución «?», rasgos al evolucionar eligiendo 1 de 2,
+   onboarding/guardado visible/accesibilidad.
+2. **B1. Casa escaparate + social mínimo**: rincón decorable por huecos,
+   carcasa moderna, anfitrión presente, pegatinas, regalo diario, visita
+   útil con tope, código corto de amigo y tarjeta compartible. Antes:
+   moderación de nombres, bloquear/denunciar y antispam.
+3. **B2. Complementos e identidad visible**: complementos por ranuras,
+   conjuntos completos, taller de retales con materiales del huerto,
+   esquejes, libreta de tesoros, inventario para crecer.
+4. **C. Mundo y calendario**: pueblo «Salir» con «?», parque/vecinos,
+   buzón/cartas, clima/estaciones, eventos que regresan, cumpleaños,
+   pesca/pecera, plaza opt-in.
+5. **E. Minijuegos por gestos**: paquete S (memoria, semáforo, hojas),
+   salto de la valla, melodía/cocina con gestos, minijuego social
+   asíncrono, torneo semanal al final.
+6. **D. Vida larga**: escuela, trabajos, etapa mayor/retiro,
+   pareja/generaciones/álbum de linaje.
 
 Cada paquete: lógica en `js/logic.js` con pruebas en `tests/`, interfaz en
 `js/app.js`, migración de partidas en `normalize()`, todo en castellano,

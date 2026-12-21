@@ -51,8 +51,25 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   mascota, lista de jugadores, visita en modo lectura y caricia diaria vía
   RPC seguras. Sin correos visibles.
 - **Documentación**: `README.md`, `AGENTS.md`, `CONTINUAR.md`,
-  `docs/ARQUITECTURA.md`, `docs/ROADMAP.md` (paquetes B–E) y
+  `docs/ARQUITECTURA.md`, `docs/ROADMAP.md` (paquetes reordenados, ver
+  abajo), `docs/ANALISIS-TAMAWEB.md`, `docs/ANALISIS-PET-SOCIETY.md` y
   `PROMPT-OTRA-IA.md`.
+- **Análisis de referencias (21-12-2026)**: grupo de ocho agentes analizó
+  Tamaweb (wiki, blog oficial, itch.io) y Pet Society (wiki de fans y
+  prensa de época) para adaptar ideas con arte y textos originales.
+  Conclusiones integradas en `docs/ROADMAP.md`: orden de paquetes
+  reordenado a **transversal inmediato → B1 casa escaparate + social
+  mínimo → B2 complementos → C mundo/calendario → E minijuegos por gestos
+  → D vida larga**; las 10 ideas de mayor impacto (rincón decorable con
+  anfitrión, pegatinas/regalo diario/visita útil, misiones acumulables y
+  regreso sin castigo, pausa amable gratis, rasgos eligiendo 1 de 2,
+  carcasa moderna y mascota táctil, pueblo «Salir» con parque de vecinos,
+  pesca/pecera, proyecto semanal y álbum de vida, código corto de amigo)
+  y la lista negra de qué no copiar (muerte por descuido, cofres
+  aleatorios, exclusivos que no vuelven/FOMO, farmear visitas, moneda
+  premium, pixel art como identidad, etc.). Detalle y fuentes en
+  `docs/ANALISIS-TAMAWEB.md` y `docs/ANALISIS-PET-SOCIETY.md`. Dirección
+  de arte confirmada por Nahuel: **moderno del todo, nada de pixelado**.
 - **Git local inicializado** con primer commit y `.gitignore` que excluye
   secretos y archivos locales. Sin repo remoto ni push todavía.
 
@@ -101,4 +118,7 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
 
 Seguir la checklist de `CONTINUAR.md`: GitHub → Supabase/Google →
 Cloudflare Pages → verificación en producción con el móvil de Nahuel.
-Desplegar solo con su OK.
+Desplegar solo con su OK. Después de publicar, primer paquete según el
+análisis: ganancias transversales (pausa amable, misiones acumulables,
+regreso sin castigo) y **B1 casa escaparate + social mínimo**; ver
+`docs/ROADMAP.md`.
