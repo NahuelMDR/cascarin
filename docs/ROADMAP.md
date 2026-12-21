@@ -3,8 +3,11 @@
 Paquetes de contenido pensados como bucles completos, con arte y textos
 originales. **Orden fijado el 21-12-2026**:
 
-**Transversal inmediato → B1 casa escaparate + social mínimo → B2
-complementos → C mundo/calendario → E minijuegos por gestos → D vida larga.**
+**Transversal inmediato → B1 casa escaparate + social mínimo (HECHO el
+21-12-2026, antes de publicar por decisión de Nahuel) → B2 complementos →
+C mundo/calendario → E minijuegos por gestos → D vida larga.** Siguiente
+paso inmediato: publicar (GitHub → Supabase → Cloudflare) y verificar B1
+en el móvil de Nahuel y con dos cuentas reales.
 
 La casa y lo social suben juntos (decoración sin
 audiencia es media función y visitas sin nada que mirar son un trámite), C
@@ -83,7 +86,7 @@ la primera actualización tras publicar:
   desde el principio (objetivos amplios, texto escalable, contraste, foco,
   lector, movimiento reducido).
 
-## B1. Casa escaparate + social mínimo
+## B1. Casa escaparate + social mínimo — HECHO (21-12-2026)
 
 Un solo paquete, con el bucle de escaparate (decoro → me visitan y
 dejan un gesto → entro a ver quién vino → quiero un objeto nuevo para
@@ -107,6 +110,15 @@ enseñar).
 - *Por qué primero:* es lo que más se ve, da destino a las monedas y
   convierte las visitas en bucle; sin audiencia la decoración es media
   función y sin escaparate las visitas son un trámite.
+- *Resultado:* rincón de 8 huecos con 32 piezas y 3 temas, 3 ambientes,
+  carcasa personalizable y ocultable, mascota táctil que respira y
+  parpadea, anfitrión presente en su rincón al visitar, pegatinas,
+  regalo diario de bandeja de 3, visita útil con recompensa solo en las
+  3 primeras del día, código de amigo `CAS-XXXX`, favoritos, postal
+  descargable, libro de visitas y moderación/bloquear/denunciar con
+  topes en servidor. Verificado en local (22 pruebas de lógica y humo
+  jsdom 18/18); falta verlo en móvil real y probar el SQL con dos
+  cuentas tras publicar.
 
 ## B2. Complementos e identidad visible
 

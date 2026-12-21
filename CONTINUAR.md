@@ -47,8 +47,15 @@ plantillas de incidencias de `.github/ISSUE_TEMPLATE/`.
       cuenta y comprobar que la partida sincroniza.
 - [ ] Activar perfil público en dos cuentas y visitarse; dejar caricia y
       comprobar el enfriamiento diario.
+- [ ] B1 en real: decorar el rincón y verlo en la visita de la otra
+      cuenta; pegatina, regalo y visita útil con sus topes; buscar por
+      código de amigo; libro de visitas; bloquear y comprobar que corta
+      los gestos en ambos sentidos; denunciar; apodo con enlace o vetado
+      rechazado también en servidor.
 - [ ] Comprobar que un visitante no puede modificar la partida ajena
-      (RLS/RPC) y que no se ve ningún correo.
+      (RLS/RPC), que la escritura directa en tablas sociales falla y que
+      no se ve ningún correo. Lista completa al final de
+      `supabase/schema.sql`.
 - [ ] Actualizar `ESTADO.md` con fecha y resultado real.
 
 ## Después de publicar
@@ -62,10 +69,9 @@ referencias a otros juegos). Arte moderno del todo, nada de pixelado
    acumulables, regreso sin castigo, novedades internas, brújula de
    evolución «?», rasgos al evolucionar eligiendo 1 de 2,
    onboarding/guardado visible/accesibilidad.
-2. **B1. Casa escaparate + social mínimo**: rincón decorable por huecos,
-   carcasa moderna, anfitrión presente, pegatinas, regalo diario, visita
-   útil con tope, código corto de amigo y tarjeta compartible. Antes:
-   moderación de nombres, bloquear/denunciar y antispam.
+2. **B1. Casa escaparate + social mínimo: HECHO el 21-12-2026** (antes de
+   publicar, por decisión de Nahuel). Tras publicar, verificarlo en móvil
+   real y con dos cuentas (ver checklist de arriba) antes de seguir.
 3. **B2. Complementos e identidad visible**: complementos por ranuras,
    conjuntos completos, taller de retales con materiales del huerto,
    esquejes, libreta de tesoros, inventario para crecer.

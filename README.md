@@ -4,7 +4,9 @@ Cascarín es un juego web de criatura virtual: nace de un huevo con su brote,
 crece contigo y se cuida desde el móvil o el ordenador. Incluye cuidados,
 deseos, misiones diarias, logros, colección de formas, habilidades, dos
 minijuegos (Atrapar estrellas y La serpiente con gestos), tienda con stock
-diario, huerto, cocina y visitas a los cascarines de otros jugadores.
+diario, huerto, cocina, un rincón-casa decorable con carcasa de juguete
+personalizable y visitas sociales a otros cascarines (pegatinas, regalos,
+visita útil, código de amigo y libro de visitas, sin texto libre).
 
 - **Web pública prevista:** Cloudflare Pages, proyecto `cascarin`
   (`https://cascarin.pages.dev`, si el nombre está libre).
@@ -28,10 +30,11 @@ guarda en el navegador (`localStorage`) y las visitas muestran cascarines de
 ejemplo. Al configurar Supabase y entrar con Google, pasa a sincronizarse
 entre navegadores.
 
-Pruebas de lógica:
+Pruebas de lógica y de humo (flujo completo en modo local con jsdom):
 
 ```bash
 node tests/logic.test.js
+node tests/smoke-b1.js
 ```
 
 ## Conectar Supabase y Google (una sola vez)
@@ -89,15 +92,15 @@ de salida `/` (la raíz). Cada push a `main` desplegará solo.
 
 ```
 index.html            Entrada y pestañas
-css/                  base, escena, paneles, minijuegos
+css/                  base, escena, paneles, minijuegos, casa
 js/config.js          URL y clave anon de Supabase (placeholders)
-js/data.js            Catálogos del juego (cultivos, recetas, rasgos…)
+js/data.js            Catálogos (cultivos, recetas, decoración, social…)
 js/logic.js           Lógica pura del juego (probada con Node)
 js/storage.js         Guardado local + sincronización Supabase + visitas
 js/minigames.js       Estrellas y La serpiente a pantalla completa
 js/app.js             Interfaz y render de pestañas
-supabase/schema.sql   Tablas, RLS y funciones RPC de visitas/caricias
-tests/logic.test.js   Pruebas de lógica
+supabase/schema.sql   Tablas, RLS y RPC sociales (gestos, bloqueos…)
+tests/                Pruebas de lógica y de humo (jsdom)
 docs/                 Arquitectura y roadmap
 ```
 
@@ -111,9 +114,11 @@ y `PROMPT-OTRA-IA.md` (para delegar en otra IA sin contexto previo).
   ampliar `normalize()` en `js/logic.js` para no romper partidas guardadas.
 - Las visitas usan una foto pública de la mascota (`pet_snapshot`), nunca la
   partida completa ni el correo.
-- Paquetes siguientes en `docs/ROADMAP.md`: transversal inmediato, B1 casa
-  escaparate + social mínimo, B2 complementos, C mundo/calendario, E
-  minijuegos por gestos y D vida larga.
+- Paquete B1 (casa escaparate + social mínimo) hecho el 21-12-2026.
+  Siguiente paso: publicar (GitHub → Supabase → Cloudflare, ver
+  `CONTINUAR.md`). Después, en `docs/ROADMAP.md`: transversal inmediato,
+  B2 complementos, C mundo/calendario, E minijuegos por gestos y D vida
+  larga.
 
 ## Licencia
 

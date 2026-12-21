@@ -28,7 +28,7 @@ Cloudflare Pages, repo GitHub `NahuelMDR/cascarin`. Dueño: Nahuel.
 - **Sin spoilers**: lo no descubierto se muestra como «?» o silueta, sin
   revelar nombres (rasgos, favorito, recetas secretas, colección).
 - **Descubrimiento progresivo**: no recargar la pantalla principal; lo
-  nuevo va a su pestaña (Inicio, Jugar, Tienda, Huerto, Ficha, Visitas).
+  nuevo va a su pestaña (Inicio, Casa, Jugar, Tienda, Huerto, Ficha, Visitas).
 - **Paso del tiempo amable**: por pasos, sin castigar duro una ausencia
   normal; nada de muerte por descuido ni plantas muertas por olvidar regar.
 - **Sin farmeo infinito**: recompensas con tope diario o enfriamiento,

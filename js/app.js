@@ -6,6 +6,7 @@
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let state = null, tab = 'inicio', selectedSeed = 'lechuga', neighbors = null, saveTimer = null;
   let createColor = 'menta', justHatched = false;
+  let casaSlot = 'pared', preview = null, petPhrase = 0;
 
   function petSvg(pet, moodFace) {
     const c = D.COLORS.find(x => x.id === pet.color) || D.COLORS[0];
@@ -13,10 +14,10 @@
     const acc = D.ACCESSORIES.find(a => a.id === pet.accessory);
     const sleeping = moodFace === 'dormido', sick = moodFace === 'malito';
     const happy = moodFace === 'feliz' || moodFace === 'bien';
-    const eyes = sleeping
+    const eyes = '<g class="pet-eyes">' + (sleeping
       ? '<path d="M62 92 q8 7 16 0 M122 92 q8 7 16 0" stroke="#24352b" stroke-width="5" fill="none" stroke-linecap="round"/>'
       : '<circle cx="70" cy="90" r="8" fill="#24352b"/><circle cx="130" cy="90" r="8" fill="#24352b"/>' +
-        '<circle cx="73" cy="87" r="2.6" fill="#fff"/><circle cx="133" cy="87" r="2.6" fill="#fff"/>';
+        '<circle cx="73" cy="87" r="2.6" fill="#fff"/><circle cx="133" cy="87" r="2.6" fill="#fff"/>') + '</g>';
     const mouth = sleeping ? '<ellipse cx="100" cy="112" rx="6" ry="8" fill="#8a5a6b"/>'
       : sick ? '<path d="M86 118 q14 -9 28 0" stroke="#24352b" stroke-width="5" fill="none" stroke-linecap="round"/>'
       : happy ? '<path d="M84 108 q16 14 32 0" stroke="#24352b" stroke-width="5" fill="none" stroke-linecap="round"/>'
@@ -89,6 +90,62 @@
     return '<div class="confetti" aria-hidden="true">' + pieces.map((p, i) =>
       '<span style="--x:' + (8 + i * 12) + '%;--d:' + (i * 0.12) + 's">' + p + '</span>').join('') + '</div>';
   }
+  const decorOf = id => D.DECOR.find(d => d.id === id) || D.DECOR[0];
+  function shellFrameHtml(inner, shell) {
+    const sh = shell || { visible: true, color: 'menta', pattern: 'liso', sticker: null };
+    const col = D.SHELL_COLORS.find(c => c.id === sh.color) || D.SHELL_COLORS[0];
+    const sticker = D.SHELL_STICKERS.find(s => s.id === sh.sticker);
+    return '<div class="shell-frame' + (sh.visible === false ? ' shell-hidden' : '') +
+      '" data-pattern="' + esc(sh.pattern || 'liso') + '" style="--shell-a:' + col.a +
+      ';--shell-b:' + col.b + '">' + inner +
+      (sticker ? '<span class="shell-sticker" aria-hidden="true">' + sticker.icon + '</span>' : '') +
+      '<div class="shell-buttons" aria-hidden="true"><span>●</span><span>●</span><span>●</span></div></div>';
+  }
+  // Rincón-casa decorado por huecos, con el cascarín anfitrión presente.
+  function roomHtml(pet, moodFace, bubbleText, slots, opts) {
+    opts = opts || {};
+    const s = slots || {};
+    const wall = decorOf(s.pared), floor = decorOf(s.suelo), win = decorOf(s.ventana);
+    const slotIcon = slot => {
+      const d = decorOf(s[slot]);
+      return '<span class="room-slot slot-' + slot + '" title="' + esc(d.name) +
+        '" aria-hidden="true">' + d.icon + '</span>';
+    };
+    const vars = '--wall-a:' + (wall.look.a || '#fff6dd') + ';--wall-b:' + (wall.look.b || '#ffe3c2') +
+      ';--floor-a:' + (floor.look.a || '#eec39a') + ';--floor-b:' + (floor.look.b || '#d29a66') +
+      ';--sky-a:' + (win.look.a || '#aee3ff') + ';--sky-b:' + (win.look.b || '#eafcff');
+    const petInner = petSvg(pet, moodFace);
+    return '<div class="room scene" style="' + vars + '">' +
+      '<div class="room-window slot-ventana" title="' + esc(win.name) + '" aria-hidden="true">' + win.icon + '</div>' +
+      slotIcon('cuadro') + slotIcon('luz') + slotIcon('planta') + slotIcon('mueble') +
+      slotIcon('alfombra') +
+      '<div class="room-pet' + (opts.newborn ? ' newborn' : '') + '">' +
+      (bubbleText ? '<div class="bubble" aria-live="polite">' + esc(bubbleText) + '</div>' : '') +
+      (opts.touchable
+        ? '<button type="button" class="pet-touch" aria-label="Tocar a ' +
+          esc(pet.name || pet.petName) + '">' + petInner + '</button>'
+        : petInner) +
+      (opts.newborn ? shellHalvesHtml(pet) : '') +
+      '<div class="room-name">' + esc(pet.name || pet.petName) + '</div></div>' +
+      (opts.poops ? '<div class="poops">' + '💩'.repeat(Math.min(4, opts.poops)) + '</div>' : '') +
+      '</div>';
+  }
+  const PET_PHRASES = ['¡Je, je! Eso hace cosquillas 💗', 'Prrr… qué a gusto.',
+    '¡Otra vez, otra vez!', 'Me encanta mi rincón 🛋️', '¿Jugamos un rato?',
+    'Mmm… qué bien se está aquí.'];
+  function bindPetTouch(root) {
+    const btn = root.querySelector('.pet-touch');
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      btn.classList.remove('pet-squash');
+      void btn.offsetWidth; // reinicia la animación
+      btn.classList.add('pet-squash');
+      const bubble = root.querySelector('.bubble');
+      if (bubble && state && !state.pet.sleeping) {
+        bubble.textContent = PET_PHRASES[petPhrase++ % PET_PHRASES.length];
+      }
+    });
+  }
   function sceneHtml(pet, moodFace, bubbleText, poops) {
     const hour = new Date().getHours(), night = hour < 7 || hour >= 21;
     const newborn = justHatched && pet.hatched !== false;
@@ -120,6 +177,11 @@
         state = L.normalize(res.remote.state);
         S.saveLocal(state); render();
         toast(['Se cargó la partida más nueva de otro dispositivo.']);
+      }
+      if (res && res.profile && res.profile.friendCode && state &&
+          state.social && res.profile.friendCode !== state.social.friendCode) {
+        state.social.friendCode = res.profile.friendCode;
+        S.saveLocal(state);
       }
       renderSync();
     }, 600);
@@ -183,14 +245,15 @@
       const reactions = ['Toc, toc… toca el huevo para que nazca ' + pet.name,
         'Toc, toc… ¡algo se mueve dentro!', '¡Se mueve! Otra vez…',
         '¡Se oye un pío!', '¡Ya casi sale! Un toque más…'];
-      el.innerHTML = '<div class="scene day"><div class="sunmoon">☀️</div><div class="rainbow">🌈</div>' +
+      el.innerHTML = shellFrameHtml(
+        '<div class="scene day"><div class="sunmoon">☀️</div><div class="rainbow">🌈</div>' +
         '<div class="tree">🌳</div><div class="hill"></div>' +
         '<div class="pet-wrap egg-wrap"><div class="bubble" aria-live="polite">' + esc(reactions[taps]) + '</div>' +
         '<button type="button" class="egg-btn shake-' + taps + '" id="egg" ' +
         'aria-label="Tocar el huevo de ' + esc(pet.name) + '. Progreso: ' + taps + ' de ' + L.HATCH_TAPS + ' toques">' +
         '<span class="egg-stage" id="egg-stage">' + eggSvg(pet) + '</span></button>' +
         '<div class="pet-name">' + esc(pet.name) + '</div></div>' +
-        '<div class="flowers">🌼🌸🌻🌷🌼</div></div>';
+        '<div class="flowers">🌼🌸🌻🌷🌼</div></div>', state.shell);
       $('#egg').addEventListener('click', tapEgg);
       return;
     }
@@ -199,8 +262,10 @@
     const pct = Math.min(100, Math.round((pet.xp - curXp) / Math.max(1, nextXp - curXp) * 100));
     const bonus = state.bonus && state.bonus.until > Date.now()
       ? '<span class="badge">✨ Bonus de ' + esc(state.bonus.type) + ' activo</span>' : '';
-    el.innerHTML = sceneHtml(pet, mood.face,
-      justHatched ? '¡Hola! Soy ' + pet.name + ' 🐣' : mood.text, pet.poops) + wishHtml() +
+    el.innerHTML = shellFrameHtml(roomHtml(pet, mood.face,
+      justHatched ? '¡Hola! Soy ' + pet.name + ' 🐣' : mood.text,
+      state.home.slots, { touchable: true, poops: pet.poops, newborn: justHatched }),
+      state.shell) + wishHtml() +
       '<div class="card"><div class="spread"><strong>' + esc(pet.name) + '</strong>' +
       '<span class="badge">' + stage.name + ' ' + D.VARIANTS[pet.variant].name + ' · Nivel ' + pet.level + '</span></div>' +
       '<div class="progress" style="margin-top:8px"><i style="width:' + pct + '%"></i></div>' +
@@ -223,6 +288,7 @@
       b.addEventListener('click', () => act(L.care(state, b.dataset.care, Date.now()))));
     el.querySelectorAll('[data-go]').forEach(b =>
       b.addEventListener('click', () => setTab(b.dataset.go)));
+    bindPetTouch(el);
   }
   function careBtn(action, icon, label, count) {
     return '<button class="care-btn" data-care="' + action + '"><span>' + icon + '</span>' +
@@ -253,6 +319,282 @@
     el.innerHTML = '<div class="card"><h2>Primero, tu cascarín 🥚</h2>' +
       '<p class="muted">Crea tu criatura en Inicio y vuelve por aquí.</p></div>';
     return true;
+  }
+
+  // ── Casa: rincón decorable, temas, ambientes, carcasa y postal ──────────
+  function decorSwatch(d) {
+    if (d.look && d.look.a) {
+      return '<span class="decor-ic" style="display:inline-block;width:44px;height:36px;' +
+        'border-radius:10px;border:1px solid var(--line);background:linear-gradient(160deg,' +
+        d.look.a + ',' + d.look.b + ')" aria-hidden="true"></span>';
+    }
+    return '<span class="decor-ic" aria-hidden="true">' + d.icon + '</span>';
+  }
+  function renderCasa(el) {
+    if (needPet(el)) return;
+    const pet = state.pet, home = state.home;
+    const slots = preview ? preview.slots : home.slots;
+    let html = '<div class="card"><h2>🛋️ Mi rincón</h2>' +
+      '<p class="muted">Decora tu casa por huecos. Toca a ' + esc(pet.name) +
+      ' para saludarlo, y presume de rincón cuando te visiten.</p>' +
+      shellFrameHtml(roomHtml(pet, L.mood(state).face,
+        preview ? 'Así quedaría: ' + preview.label : '¡Este es mi rincón!',
+        slots, { touchable: true }), state.shell);
+    if (preview) {
+      html += '<div class="preview-bar row"><strong>Vista previa:</strong> ' + esc(preview.label) +
+        ' <button class="btn small primary" id="preview-apply">' + esc(preview.applyLabel) + '</button>' +
+        ' <button class="btn small" id="preview-cancel">Cancelar</button></div>';
+    }
+    html += '<h3>Huecos</h3><div class="slot-tabs" role="tablist">' +
+      D.HOME_SLOTS.map(s => '<button class="slot-tab' + (casaSlot === s.id ? ' active' : '') +
+        '" data-slot="' + s.id + '" role="tab" aria-selected="' + (casaSlot === s.id) + '">' +
+        s.icon + ' ' + s.name + '</button>').join('') + '</div>' +
+      '<div class="decor-grid">' +
+      D.DECOR.filter(d => d.slot === casaSlot).map(d => {
+        const owned = home.owned.includes(d.id);
+        const current = home.slots[casaSlot] === d.id;
+        const previewing = preview && preview.slots[casaSlot] === d.id && !current;
+        return '<div class="decor-card' + (current ? ' selected' : '') + (owned ? ' owned' : '') +
+          (previewing ? ' previewing' : '') + '" data-decor="' + d.id + '">' + decorSwatch(d) +
+          '<div class="decor-name">' + esc(d.name) + '</div>' +
+          '<div class="decor-meta">' + (current ? 'Puesto ahora' : owned ? 'En tu casa'
+            : '🪙 ' + d.price) + '</div><div class="row">' +
+          '<button class="btn small" data-preview-decor="' + d.id + '">Vista previa</button>' +
+          (current ? '<span class="badge">Puesto</span>'
+            : owned ? '<button class="btn small primary" data-apply-decor="' + d.id + '">Poner</button>'
+            : '<button class="btn small primary" data-buy-decor="' + d.id + '">Comprar · 🪙 ' +
+              d.price + '</button>') +
+          '</div></div>';
+      }).join('') + '</div></div>';
+    // Temas completos
+    html += '<div class="card"><h2>🎨 Temas completos</h2>' +
+      '<p class="muted">Un tema pone los 8 huecos a juego. El lote de piezas que te faltan sale con un 20% de descuento.</p>' +
+      '<div class="grid">' + D.THEMES.map(th => {
+        const missing = L.themeMissing(state, th.id);
+        const price = L.themePrice(state, th.id);
+        const applied = D.HOME_SLOTS.every(s => home.slots[s.id] === th.slots[s.id]);
+        return '<div class="theme-card' + (applied ? ' selected' : '') + '" data-theme="' + th.id + '">' +
+          '<div class="spread"><strong>' + th.icon + ' ' + esc(th.name) + '</strong>' +
+          (applied ? '<span class="badge">Puesto</span>'
+            : '<span class="badge">' + (price ? 'Lote 🪙 ' + price : 'Ya lo tienes todo') + '</span>') +
+          '</div><div class="muted">' + esc(th.desc) +
+          (missing.length ? ' Te faltan ' + missing.length + ' piezas.' : ' Tienes todas las piezas.') +
+          '</div><div class="row">' +
+          '<button class="btn small" data-preview-theme="' + th.id + '">Vista previa</button>' +
+          (applied ? '' : '<button class="btn small primary" data-apply-theme="' + th.id + '">' +
+            (price ? 'Aplicar tema · 🪙 ' + price : 'Aplicar tema') + '</button>') +
+          '</div></div>';
+      }).join('') + '</div></div>';
+    // Ambientes guardados
+    html += '<div class="card"><h2>💾 Ambientes guardados</h2>' +
+      '<p class="muted">Guarda cómo está tu rincón y vuelve a ese ambiente cuando quieras.</p>' +
+      [0, 1, 2].map(i => {
+        const amb = home.ambients[i];
+        const active = home.activeAmbient === i;
+        return '<div class="ambient-row spread"><div><strong>Ambiente ' + (i + 1) + '</strong>' +
+          (active ? ' <span class="badge">Actual</span>' : '') +
+          '<div class="muted">' + (amb ? 'Guardado: ' +
+            D.HOME_SLOTS.map(s => decorOf(amb.slots[s.id]).icon).join(' ') : 'Vacío') +
+          '</div></div><div class="row">' +
+          '<button class="btn small" data-save-ambient="' + (i + 1) + '">Guardar aquí</button>' +
+          '<button class="btn small primary" data-load-ambient="' + (i + 1) + '"' +
+          (amb ? '' : ' disabled') + '>Cargar</button></div></div>';
+      }).join('') + '</div>';
+    // Carcasa de juguete
+    const sh = state.shell;
+    html += '<div class="card"><h2>🧸 Carcasa de juguete</h2>' +
+      '<p class="muted">El marco de tu escena, a tu gusto. Puedes ocultarlo si prefieres la escena limpia.</p>' +
+      '<h3>Color</h3><div class="create-colors">' +
+      D.SHELL_COLORS.map(c => '<button class="color-dot' + (sh.color === c.id ? ' selected' : '') +
+        '" data-shell-color="' + c.id + '" title="' + c.name + '" aria-label="Carcasa ' + c.name +
+        '" style="background:linear-gradient(150deg,' + c.a + ',' + c.b + ')"></button>').join('') +
+      '</div><h3>Dibujo</h3><div class="row">' +
+      D.SHELL_PATTERNS.map(pt => {
+        const owned = sh.ownedPatterns.includes(pt.id);
+        return '<button class="btn small' + (sh.pattern === pt.id ? ' primary' : '') +
+          '" data-shell-pattern="' + pt.id + '">' + pt.name +
+          (owned ? '' : ' · 🪙 ' + pt.price) + '</button>';
+      }).join('') + '</div><h3>Pegatina</h3><div class="row">' +
+      '<button class="btn small' + (!sh.sticker ? ' primary' : '') +
+      '" data-shell-sticker="">Sin pegatina</button>' +
+      D.SHELL_STICKERS.map(st => {
+        const owned = sh.ownedStickers.includes(st.id);
+        return '<button class="btn small' + (sh.sticker === st.id ? ' primary' : '') +
+          '" data-shell-sticker="' + st.id + '">' + st.icon + ' ' + st.name +
+          (owned ? '' : ' · 🪙 ' + st.price) + '</button>';
+      }).join('') + '</div>' +
+      '<p><label class="switch"><input type="checkbox" id="shell-visible"' +
+      (sh.visible !== false ? ' checked' : '') + '> Mostrar la carcasa</label></p></div>';
+    // Postal compartible
+    html += '<div class="card"><h2>💌 Postal de mi rincón</h2>' +
+      '<div class="postal-card"><div class="spread"><strong>' + esc(pet.name) + '</strong>' +
+      '<span class="badge">' + esc(state.social.friendCode) + '</span></div>' +
+      '<div class="muted">Mi rincón en Cascarín · ' +
+      D.HOME_SLOTS.map(s => decorOf(home.slots[s.id]).icon).join(' ') + '</div>' +
+      '<div class="muted">Añádeme con mi código de amigo y ven a visitarme.</div></div>' +
+      '<div class="row" style="margin-top:10px">' +
+      '<button class="btn small primary" id="postal-download">Descargar postal</button>' +
+      '<button class="btn small" id="postal-copy">Copiar código</button></div></div>';
+    el.innerHTML = html;
+    bindPetTouch(el);
+    el.querySelectorAll('.slot-tab').forEach(b => b.addEventListener('click', () => {
+      casaSlot = b.dataset.slot; render();
+    }));
+    el.querySelectorAll('[data-preview-decor]').forEach(b => b.addEventListener('click', () => {
+      const d = decorOf(b.dataset.previewDecor);
+      preview = { slots: { ...home.slots, [d.slot]: d.id }, label: d.name,
+        applyLabel: home.owned.includes(d.id) ? 'Ponerlo' : 'Comprar y poner · 🪙 ' + d.price,
+        run: () => {
+          if (!home.owned.includes(d.id)) {
+            const buy = L.buy(state, 'decor', d.id, Date.now());
+            if (!buy.ok) return buy;
+          }
+          return L.applyDecor(state, d.slot, d.id, Date.now());
+        } };
+      render(); window.scrollTo(0, 0);
+    }));
+    el.querySelectorAll('[data-apply-decor]').forEach(b => b.addEventListener('click', () => {
+      const d = decorOf(b.dataset.applyDecor);
+      preview = null; act(L.applyDecor(state, d.slot, d.id, Date.now()));
+    }));
+    el.querySelectorAll('[data-buy-decor]').forEach(b => b.addEventListener('click', () => {
+      const d = decorOf(b.dataset.buyDecor);
+      const buy = L.buy(state, 'decor', d.id, Date.now());
+      if (!buy.ok) { toast(buy.msgs); return; }
+      toast(buy.msgs.concat(['Pulsa «Poner» para colocarlo en tu rincón.']));
+      save(); render();
+    }));
+    el.querySelectorAll('[data-preview-theme]').forEach(b => b.addEventListener('click', () => {
+      const th = D.THEMES.find(x => x.id === b.dataset.previewTheme);
+      const price = L.themePrice(state, th.id);
+      preview = { slots: { ...th.slots }, label: 'tema ' + th.name,
+        applyLabel: price ? 'Aplicar tema · 🪙 ' + price : 'Aplicar tema',
+        run: () => L.applyTheme(state, th.id, Date.now()) };
+      render(); window.scrollTo(0, 0);
+    }));
+    el.querySelectorAll('[data-apply-theme]').forEach(b => b.addEventListener('click', () => {
+      preview = null; act(L.applyTheme(state, b.dataset.applyTheme, Date.now()));
+    }));
+    const pa = $('#preview-apply'), pc = $('#preview-cancel');
+    if (pa) pa.addEventListener('click', () => {
+      const run = preview && preview.run; preview = null;
+      if (run) act(run()); else render();
+    });
+    if (pc) pc.addEventListener('click', () => { preview = null; render(); });
+    el.querySelectorAll('[data-save-ambient]').forEach(b => b.addEventListener('click', () =>
+      act(L.saveAmbient(state, +b.dataset.saveAmbient - 1, Date.now()))));
+    el.querySelectorAll('[data-load-ambient]').forEach(b => b.addEventListener('click', () => {
+      preview = null; act(L.loadAmbient(state, +b.dataset.loadAmbient - 1, Date.now()));
+    }));
+    el.querySelectorAll('[data-shell-color]').forEach(b => b.addEventListener('click', () =>
+      act(L.setShell(state, { color: b.dataset.shellColor }, Date.now()))));
+    el.querySelectorAll('[data-shell-pattern]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.shellPattern;
+      if (!state.shell.ownedPatterns.includes(id)) {
+        const buy = L.buy(state, 'shell-pattern', id, Date.now());
+        if (!buy.ok) { toast(buy.msgs); return; }
+        toast(buy.msgs);
+      }
+      act(L.setShell(state, { pattern: id }, Date.now()));
+    }));
+    el.querySelectorAll('[data-shell-sticker]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.shellSticker || null;
+      if (id && !state.shell.ownedStickers.includes(id)) {
+        const buy = L.buy(state, 'shell-sticker', id, Date.now());
+        if (!buy.ok) { toast(buy.msgs); return; }
+        toast(buy.msgs);
+      }
+      act(L.setShell(state, { sticker: id }, Date.now()));
+    }));
+    $('#shell-visible').addEventListener('change', e =>
+      act(L.setShell(state, { visible: e.target.checked }, Date.now())));
+    $('#postal-copy').addEventListener('click', () => copyText(
+      '¡Ven a visitar a ' + pet.name + ' en Cascarín! Mi código de amigo es ' +
+      state.social.friendCode, 'Código copiado: ' + state.social.friendCode));
+    $('#postal-download').addEventListener('click', downloadPostal);
+  }
+  function copyText(text, okMsg) {
+    const done = () => toast([okMsg]);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, () => toast([text]));
+    } else toast([text]);
+  }
+  // Postal como imagen generada en el navegador (sin correos, solo apodo/código).
+  function downloadPostal() {
+    try {
+      const pet = state.pet, slots = state.home.slots;
+      const wall = decorOf(slots.pared), floor = decorOf(slots.suelo), win = decorOf(slots.ventana);
+      const col = D.COLORS.find(c => c.id === pet.color) || D.COLORS[0];
+      const cv = document.createElement('canvas'); cv.width = 900; cv.height = 640;
+      const x = cv.getContext('2d');
+      const grad = (a, b, y0, y1) => { const g = x.createLinearGradient(0, y0, 0, y1);
+        g.addColorStop(0, a); g.addColorStop(1, b); return g; };
+      x.fillStyle = grad(wall.look.a || '#fff6dd', wall.look.b || '#ffe3c2', 0, 460);
+      x.fillRect(0, 0, 900, 460);
+      x.fillStyle = grad(floor.look.a || '#eec39a', floor.look.b || '#d29a66', 460, 640);
+      x.fillRect(0, 460, 900, 180);
+      // Ventana con arco
+      x.fillStyle = grad(win.look.a || '#aee3ff', win.look.b || '#eafcff', 60, 300);
+      x.beginPath(); x.moveTo(70, 300); x.lineTo(70, 150);
+      x.arc(145, 150, 75, Math.PI, 0); x.lineTo(220, 300); x.closePath(); x.fill();
+      x.lineWidth = 12; x.strokeStyle = '#fff8ec'; x.stroke();
+      x.font = '64px serif'; x.textAlign = 'center';
+      x.fillText(win.icon, 145, 215);
+      x.fillText(decorOf(slots.cuadro).icon, 790, 150);
+      x.fillText(decorOf(slots.luz).icon, 450, 105);
+      x.font = '92px serif';
+      x.fillText(decorOf(slots.planta).icon, 120, 520);
+      x.fillText(decorOf(slots.mueble).icon, 790, 520);
+      x.font = '56px serif';
+      x.fillText(decorOf(slots.alfombra).icon, 450, 600);
+      // Cascarín dibujado con formas suaves
+      x.fillStyle = col.dark;
+      x.beginPath(); x.ellipse(368, 330, 34, 52, -0.4, 0, 7); x.fill();
+      x.beginPath(); x.ellipse(532, 330, 34, 52, 0.4, 0, 7); x.fill();
+      x.fillStyle = col.body;
+      x.beginPath(); x.ellipse(450, 420, 128, 116, 0, 0, 7); x.fill();
+      x.fillStyle = col.belly;
+      x.beginPath(); x.ellipse(450, 462, 74, 62, 0, 0, 7); x.fill();
+      x.strokeStyle = '#2f9e6e'; x.lineWidth = 11; x.lineCap = 'round';
+      x.beginPath(); x.moveTo(450, 308); x.quadraticCurveTo(452, 268, 484, 256); x.stroke();
+      x.beginPath(); x.moveTo(450, 308); x.quadraticCurveTo(442, 272, 414, 264); x.stroke();
+      x.fillStyle = '#57c785';
+      x.beginPath(); x.ellipse(494, 250, 26, 14, -0.5, 0, 7); x.fill();
+      x.beginPath(); x.ellipse(404, 258, 24, 13, 0.4, 0, 7); x.fill();
+      x.fillStyle = col.cheek;
+      x.beginPath(); x.ellipse(358, 428, 22, 22, 0, 0, 7); x.fill();
+      x.beginPath(); x.ellipse(542, 428, 22, 22, 0, 0, 7); x.fill();
+      x.fillStyle = '#24352b';
+      x.beginPath(); x.ellipse(404, 398, 15, 15, 0, 0, 7); x.fill();
+      x.beginPath(); x.ellipse(496, 398, 15, 15, 0, 0, 7); x.fill();
+      x.strokeStyle = '#24352b'; x.lineWidth = 9;
+      x.beginPath(); x.arc(450, 428, 30, 0.15 * Math.PI, 0.85 * Math.PI); x.stroke();
+      const acc = D.ACCESSORIES.find(a => a.id === pet.accessory);
+      if (acc) { x.font = '64px serif'; x.fillText(acc.icon, 450, 318); }
+      // Nombre y código
+      x.fillStyle = 'rgba(255,255,255,.92)';
+      x.beginPath();
+      if (x.roundRect) x.roundRect(250, 548, 400, 64, 32); else x.rect(250, 548, 400, 64);
+      x.fill();
+      x.fillStyle = '#24352b'; x.font = 'bold 34px system-ui, sans-serif';
+      x.fillText(pet.name + ' · ' + state.social.friendCode, 450, 592);
+      x.font = 'bold 26px system-ui, sans-serif'; x.fillStyle = 'rgba(36,53,43,.75)';
+      x.fillText('Cascarín', 450, 44);
+      const saveBlob = blob => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = 'postal-cascarin.png'; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        toast(['Postal descargada 💌']);
+      };
+      if (cv.toBlob) cv.toBlob(b => { if (b) saveBlob(b); else toast(['No se pudo crear la postal.']); });
+      else {
+        const a = document.createElement('a');
+        a.href = cv.toDataURL('image/png'); a.download = 'postal-cascarin.png'; a.click();
+        toast(['Postal descargada 💌']);
+      }
+    } catch (err) {
+      toast(['No se pudo crear la postal en este navegador. Copia tu código y compártelo.']);
+    }
   }
   function renderJugar(el) {
     if (needPet(el)) return;
@@ -313,6 +655,32 @@
           ? '<button class="btn small" data-equip="' + a.id + '">' + (worn ? 'Quitar' : 'Poner') + '</button>'
           : buyBtn('accessory', a.id, a.price, false, false);
         return itemHtml(a.icon, a.name, owned ? (worn ? 'Lo lleva puesto' : 'En tu mochila') : 'Para presumir', right);
+      }).join('') + '</div>' +
+      '<h3>🛋️ Decoración para tu rincón</h3>' +
+      '<p class="muted">Compra piezas y pónlas en la pestaña Casa, con vista previa antes de decidir.</p>' +
+      D.HOME_SLOTS.map(slot => '<h3>' + slot.icon + ' ' + slot.name + '</h3><div class="grid cols2">' +
+        D.DECOR.filter(d => d.slot === slot.id).map(d => {
+          const owned = state.home.owned.includes(d.id);
+          const current = state.home.slots[slot.id] === d.id;
+          return itemHtml(d.icon, d.name,
+            current ? 'Puesto en tu rincón' : owned ? 'En tu casa' : 'Para el hueco de ' + slot.name.toLowerCase(),
+            owned ? '<span class="badge">' + (current ? 'Puesto' : 'Tuyo') + '</span>'
+              : buyBtn('decor', d.id, d.price, false, false));
+        }).join('') + '</div>').join('') +
+      '<h3>🧸 Carcasa: dibujos y pegatinas</h3><div class="grid cols2">' +
+      D.SHELL_PATTERNS.filter(pt => pt.price > 0).map(pt => {
+        const owned = state.shell.ownedPatterns.includes(pt.id);
+        return itemHtml('🎨', 'Dibujo ' + pt.name.toLowerCase(),
+          owned ? 'En tu carcasa' : 'Para el marco de tu escena',
+          owned ? '<span class="badge">Tuyo</span>'
+            : buyBtn('shell-pattern', pt.id, pt.price, false, false));
+      }).join('') +
+      D.SHELL_STICKERS.filter(st => st.price > 0).map(st => {
+        const owned = state.shell.ownedStickers.includes(st.id);
+        return itemHtml(st.icon, 'Pegatina ' + st.name.toLowerCase(),
+          owned ? 'En tu carcasa' : 'Para la esquina de tu carcasa',
+          owned ? '<span class="badge">Tuyo</span>'
+            : buyBtn('shell-sticker', st.id, st.price, false, false));
       }).join('') + '</div></div>';
     html += '<div class="card"><h2>💰 Vender sobrantes</h2><div class="grid">' + sellRows() + '</div></div>';
     el.innerHTML = html;
@@ -337,6 +705,16 @@
     Object.entries(inv.specials).forEach(([id, n]) => { const r = D.SPECIALS.find(x => x.id === id); row(r.icon, r.name, n, 'special', id, r.sell); });
     inv.accessories.forEach(id => { const a = D.ACCESSORIES.find(x => x.id === id);
       if (state.pet.accessory !== id) row(a.icon, a.name, 1, 'accessory', id, a.sell); });
+    state.home.owned.forEach(id => { const d = decorOf(id);
+      if (d.sell > 0) row(d.icon, d.name, 1, 'decor', id, d.sell); });
+    state.shell.ownedPatterns.forEach(id => {
+      const pt = D.SHELL_PATTERNS.find(x => x.id === id);
+      if (pt && pt.sell > 0) row('🎨', 'Dibujo ' + pt.name.toLowerCase(), 1, 'shell-pattern', id, pt.sell);
+    });
+    state.shell.ownedStickers.forEach(id => {
+      const st = D.SHELL_STICKERS.find(x => x.id === id);
+      if (st && st.sell > 0) row(st.icon, 'Pegatina ' + st.name.toLowerCase(), 1, 'shell-sticker', id, st.sell);
+    });
     return rows.length ? rows.join('') : '<p class="muted">No tienes sobrantes que vender.</p>';
   }
   function renderHuerto(el) {
@@ -464,73 +842,268 @@
     el.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () =>
       act(L.claimMission(state, +b.dataset.claim, Date.now()))));
   }
+  const isRealSocial = () => { const st = S.status(); return st.configured && !!st.user; };
+  function neighborCard(n, i) {
+    const stage = D.STAGES.find(x => x.id === n.stage) || D.STAGES[0];
+    const fav = state.social.favorites.includes(n.id);
+    return '<div class="card neighbor" style="margin:0">' +
+      petSvg({ name: n.petName, color: n.color, stage: n.stage, variant: n.variant, accessory: n.accessory }, 'bien') +
+      '<div><strong>' + esc(n.petName) + '</strong>' + (fav ? ' ⭐' : '') + '</div>' +
+      '<div class="muted">de ' + esc(n.nickname) + ' · ' + stage.name + ' · Nivel ' + n.level + '</div>' +
+      (n.friendCode ? '<div class="muted">' + esc(n.friendCode) + '</div>' : '') +
+      '<p><button class="btn small primary" data-visit="' + i + '">Visitar</button></p></div>';
+  }
+  function guestbookHtml() {
+    const entries = state.social.guestbook || [];
+    if (!entries.length) {
+      return '<p class="muted">Aún nadie ha pasado por tu rincón. Comparte tu código de amigo y deja gestos en casa de otros: la amabilidad vuelve.</p>';
+    }
+    const gestureText = e => {
+      const sticker = D.STICKERS.find(s => s.id === e.sticker);
+      const gift = D.GIFTS.find(g => g.id === e.gift);
+      if (e.gesture === 'sticker' && sticker) return 'te dejó la pegatina ' + sticker.icon + ' ' + sticker.name;
+      if (e.gesture === 'gift' && gift) return 'te trajo ' + gift.icon + ' ' + gift.name.toLowerCase();
+      if (e.gesture === 'useful-regar') return 'regó tu planta 💧';
+      if (e.gesture === 'useful-snack') return 'te dejó tu snack favorito 🍪';
+      if (e.gesture === 'caress') return 'te dejó una caricia 💗';
+      return 'pasó a verte 👋';
+    };
+    return entries.slice(0, 15).map(e =>
+      '<div class="guestbook-entry"><strong>' + esc(e.nickname) + '</strong> ' +
+      esc(gestureText(e)) + '<div class="muted">' +
+      new Date(e.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) +
+      '</div></div>').join('');
+  }
   async function renderVisitas(el) {
     if (needPet(el)) return;
     const st = S.status();
     let list = neighbors;
     if (list === null) {
       el.innerHTML = '<div class="card"><h2>👋 Visitas</h2><p class="muted">Buscando cascarines…</p></div>';
-      list = st.configured ? await S.listNeighbors() : null;
+      list = st.configured ? await S.listNeighbors(state.social.blocked) : null;
       neighbors = list || D.DEMO_NEIGHBORS;
       if (tab !== 'visitas') return;
       list = neighbors;
+      // Libro de visitas real: trae los gestos recibidos y los guarda en la partida.
+      if (isRealSocial()) {
+        const book = await S.guestbookRemote();
+        if (book && book.ok && Array.isArray(book.items)) {
+          const kindMap = { pegatina: 'sticker', regalo: 'gift', regar: 'useful-regar',
+            snack: 'useful-snack', caricia: 'caress' };
+          state.social.guestbook = book.items.map(it => ({
+            at: it.day ? new Date(it.day + 'T12:00:00').getTime() : Date.now(),
+            nickname: it.nickname || 'Un vecino',
+            sticker: it.kind === 'pegatina' ? it.item : null,
+            gift: it.kind === 'regalo' ? it.item : null,
+            gesture: kindMap[it.kind] || 'visit'
+          })).slice(0, 30);
+          S.saveLocal(state);
+        }
+        if (tab !== 'visitas') return;
+      }
     }
-    const demo = !st.configured || !st.user;
+    const demo = !isRealSocial();
+    const visible = list.filter(n => !state.social.blocked.includes(n.id));
+    const favs = visible.filter(n => state.social.favorites.includes(n.id));
+    const rest = visible.filter(n => !state.social.favorites.includes(n.id));
+    const ordered = favs.concat(rest);
     el.innerHTML = '<div class="card"><h2>👋 Visitas</h2>' +
       '<p class="muted">' + (demo
-        ? 'Estos son cascarines de ejemplo. Al conectar tu cuenta con Google verás a jugadores de verdad y podrás visitarlos.'
-        : 'Cascarines de otros jugadores. Visítalos y déjales una caricia al día.') + '</p>' +
+        ? 'Estos son cascarines de ejemplo para practicar: su rincón, pegatinas, regalos y visita útil funcionan igual que con jugadores de verdad. Al conectar tu cuenta con Google verás a gente real.'
+        : 'Cascarines de otros jugadores. Visita su rincón y deja un gesto al día: pegatina, regalo, caricia o una visita útil.') + '</p>' +
+      '<h3>Tu código de amigo</h3>' +
+      '<div class="spread"><span class="friend-code" id="friend-code">' +
+      esc(state.social.friendCode) + '</span>' +
+      '<button class="btn small" id="copy-code">Copiar</button></div>' +
+      '<p class="muted">Compártelo para que te encuentren. Nunca se muestra tu correo.</p>' +
+      '<h3>Buscar por código</h3><div class="row">' +
+      '<input type="text" id="find-code-input" maxlength="12" placeholder="CAS-XXXX" ' +
+      'style="flex:1;min-width:130px" aria-label="Código de amigo">' +
+      '<button class="btn small primary" id="find-code-btn">Buscar</button></div>' +
       '<h3>Tu perfil público</h3>' +
       '<label><strong>Apodo</strong><input type="text" id="nickname" maxlength="24" value="' +
       esc(state.profile.nickname) + '" placeholder="Cómo te verán los demás"></label>' +
       '<p><label class="switch"><input type="checkbox" id="is-public"' +
-      (state.profile.isPublic ? ' checked' : '') + '> Mostrar mi cascarín a otros jugadores</label></p>' +
-      '<p class="muted">Nunca se muestra tu correo. Si apagas el interruptor, no apareces en la lista.</p>' +
+      (state.profile.isPublic ? ' checked' : '') + '> Mostrar mi cascarín y mi rincón a otros jugadores</label></p>' +
+      '<p class="muted">Sin texto libre entre jugadores: solo apodo, pegatinas y gestos. Si apagas el interruptor, no apareces en la lista.</p>' +
       '<button class="btn primary small" id="save-profile">Guardar perfil</button></div>' +
+      (favs.length ? '<h3 style="margin:4px 2px">⭐ Favoritos</h3>' : '') +
       '<div class="grid cols2">' +
-      list.map((n, i) => {
-        const stage = D.STAGES.find(x => x.id === n.stage) || D.STAGES[0];
-        return '<div class="card neighbor" style="margin:0">' +
-          petSvg({ name: n.petName, color: n.color, stage: n.stage, variant: n.variant, accessory: n.accessory }, 'bien') +
-          '<div><strong>' + esc(n.petName) + '</strong></div>' +
-          '<div class="muted">de ' + esc(n.nickname) + ' · ' + stage.name + ' · Nivel ' + n.level + '</div>' +
-          '<p><button class="btn small primary" data-visit="' + i + '">Visitar</button></p></div>';
-      }).join('') + '</div>';
+      ordered.map(n => neighborCard(n, list.indexOf(n))).join('') + '</div>' +
+      (ordered.length ? '' : '<div class="card"><p class="muted">No hay cascarines que visitar ahora mismo.</p></div>') +
+      '<div class="card"><h2>📖 Libro de visitas</h2>' + guestbookHtml() + '</div>' +
+      (state.social.blocked.length
+        ? '<div class="card"><h2>🚫 Bloqueados</h2>' +
+          state.social.blocked.map(id => {
+            const n = list.find(x => x.id === id);
+            const label = n ? n.petName + ' (de ' + n.nickname + ')' : 'Un cascarín bloqueado';
+            return '<div class="spread"><span>' + esc(label) + '</span>' +
+              '<button class="btn small" data-unblock="' + esc(id) + '">Desbloquear</button></div>';
+          }).join('') + '</div>'
+        : '');
+    $('#copy-code').addEventListener('click', () => copyText(
+      '¡Ven a visitar a ' + state.pet.name + ' en Cascarín! Mi código de amigo es ' +
+      state.social.friendCode, 'Código copiado: ' + state.social.friendCode));
+    $('#find-code-btn').addEventListener('click', async () => {
+      const code = L.normalizeFriendCode($('#find-code-input').value);
+      if (!code) { toast(['Ese código no tiene buena pinta. Es algo como CAS-7K2P.']); return; }
+      if (code === state.social.friendCode) { toast(['Ese es tu propio código 😊']); return; }
+      if (isRealSocial()) {
+        const res = await S.findByCode(code);
+        if (res && res.ok && res.neighbor) { openVisit(res.neighbor); return; }
+        toast([(res && res.msg) || 'No se encontró ningún cascarín público con ese código.']);
+        return;
+      }
+      const found = D.DEMO_NEIGHBORS.find(n => n.friendCode === code);
+      if (found) openVisit(found);
+      else toast(['En modo de ejemplo solo están los vecinos de la lista. Prueba con uno de sus códigos.']);
+    });
     $('#save-profile').addEventListener('click', () => {
-      state.profile.nickname = $('#nickname').value.trim().slice(0, 24);
+      const nickname = $('#nickname').value.trim();
+      if (nickname) {
+        const check = L.validateNickname(nickname);
+        if (!check.ok) { toast([check.msg]); return; }
+      }
+      state.profile.nickname = nickname.slice(0, 24);
       state.profile.isPublic = $('#is-public').checked;
       save(); toast(['Perfil guardado.']);
     });
     el.querySelectorAll('[data-visit]').forEach(b => b.addEventListener('click', () =>
       openVisit(list[+b.dataset.visit])));
+    el.querySelectorAll('[data-unblock]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.unblock;
+      L.unblockProfile(state, id);
+      if (isRealSocial()) S.unblockRemote(id);
+      neighbors = null;
+      toast(['Desbloqueado. Podrás volver a visitarlo.']);
+      save(); render();
+    }));
   }
   function openVisit(n) {
     const stage = D.STAGES.find(x => x.id === n.stage) || D.STAGES[0];
     const root = $('#modal-root');
+    const tray = L.giftTray(Date.now());
+    const fav = state.social.favorites.includes(n.id);
+    const hostPet = { name: n.petName, petName: n.petName, color: n.color, stage: n.stage,
+      variant: n.variant, accessory: n.accessory };
     root.innerHTML = '<div class="modal-back"><div class="modal">' +
-      '<div class="spread"><h2>👋 Casa de ' + esc(n.petName) + '</h2>' +
+      '<div class="spread"><h2>👋 Rincón de ' + esc(n.petName) + '</h2>' +
       '<button class="btn small ghost" id="visit-close">Cerrar</button></div>' +
-      sceneHtml({ name: n.petName, color: n.color, stage: n.stage, variant: n.variant, accessory: n.accessory },
-        'bien', '¡Hola! Soy ' + n.petName + ' 👋', 0) +
+      shellFrameHtml(roomHtml(hostPet, 'bien', '¡Hola! Soy ' + n.petName + ' 👋',
+        (n.home && n.home.slots) || {}, { touchable: true }), n.shell || state.shell) +
       '<p class="muted">Cascarín de ' + esc(n.nickname) + ' · ' + stage.name + ' ' +
-      D.VARIANTS[n.variant].name + ' · Nivel ' + n.level + '. Estás de visita: no puedes tocar sus cosas.</p>' +
-      '<div class="row"><button class="btn primary" id="visit-caress">💗 Dejar una caricia</button></div>' +
+      (D.VARIANTS[n.variant] ? D.VARIANTS[n.variant].name : '') + ' · Nivel ' + n.level +
+      '. Estás de visita: puedes dejar gestos, pero no tocar sus cosas.</p>' +
+      '<div class="visit-actions">' +
+      '<button class="btn primary" id="visit-caress">💗 Caricia</button>' +
+      '<button class="btn" id="visit-favorite">' + (fav ? '⭐ Favorito' : '☆ Añadir a favoritos') + '</button>' +
+      '<button class="btn" data-useful="regar">💧 Regar su planta' +
+      (n.plantThirsty ? ' (tiene sed)' : '') + '</button>' +
+      '<button class="btn" data-useful="snack">🍪 Dejar su snack' +
+      (n.favoriteSnack ? ' (' + esc(n.favoriteSnack) + ')' : '') + '</button></div>' +
+      '<h3>🏷️ Dejar una pegatina en su libro</h3><div class="sticker-picker">' +
+      D.STICKERS.map(s => '<button class="sticker-btn" data-sticker="' + s.id +
+        '" title="' + esc(s.name) + '" aria-label="Pegatina ' + esc(s.name) + '">' +
+        s.icon + '<small>' + esc(s.name) + '</small></button>').join('') + '</div>' +
+      '<h3>🎁 Regalo de hoy (sin coste)</h3>' +
+      '<p class="muted">Bandeja de hoy: elige una cosita. Mañana habrá otras.</p>' +
+      '<div class="gift-tray">' +
+      tray.map(g => '<button class="gift-btn" data-gift="' + g.id + '">' + g.icon +
+        '<small>' + esc(g.name) + '</small></button>').join('') + '</div>' +
+      '<h3>🛡️ Seguridad</h3><div class="row">' +
+      '<select id="report-reason" aria-label="Motivo de la denuncia">' +
+      '<option value="apodo">Apodo ofensivo</option>' +
+      '<option value="comportamiento">Comportamiento</option>' +
+      '<option value="otro">Otro motivo</option></select>' +
+      '<button class="btn small" id="visit-report">Denunciar</button>' +
+      '<button class="btn small danger" id="visit-block">Bloquear</button></div>' +
+      '<p class="muted">Bloquear lo oculta de tu lista y corta los gestos en ambos sentidos.</p>' +
       '</div></div>';
     const close = () => { root.innerHTML = ''; };
     $('#visit-close').addEventListener('click', close);
     root.querySelector('.modal-back').addEventListener('click', e => { if (e.target === e.currentTarget) close(); });
-    $('#visit-caress').addEventListener('click', async () => {
-      const st = S.status();
-      if (st.configured && st.user) {
-        await S.visit(n.id);
-        const res = await S.caress(n.id);
-        toast([res.ok ? 'Caricia dejada 💗' : (res.msg || 'No se pudo dejar la caricia.')]);
-        if (res.ok && res.data && res.data.ok === false) toast(['Ya le has hecho una caricia hoy. Vuelve mañana.']);
-      } else {
-        const res = S.localCaress(n.id);
-        toast([res.msg]);
+    bindPetTouch(root);
+    const react = text => {
+      const bubble = root.querySelector('.bubble');
+      if (bubble) bubble.textContent = text;
+      const btn = root.querySelector('.pet-touch');
+      if (btn) { btn.classList.remove('pet-squash'); void btn.offsetWidth; btn.classList.add('pet-squash'); }
+    };
+    // Gesto social con topes diarios: en real manda el servidor; en ejemplo,
+    // la lógica local aplica los mismos topes y el vecino devuelve el gesto.
+    async function gesture(action, payload, reaction) {
+      if (state.social.blocked.includes(n.id)) {
+        toast(['Has bloqueado a este cascarín.']); return;
       }
-      if (state) { L.diary(state, 'Visitó a ' + n.petName + ', el cascarín de ' + n.nickname + '.', Date.now()); save(); }
+      let remote = null;
+      if (isRealSocial()) {
+        await S.visit(n.id);
+        remote = action === 'caress' ? await S.caress(n.id)
+          : await S.socialRemote(action, n.id, payload);
+        if (!remote.ok) { toast([remote.msg || 'No se pudo. Vuelve mañana.']); return; }
+      }
+      const local = L.socialGesture(state, action, n.id, payload, Date.now());
+      if (!local.ok && !remote) { toast(local.msgs); return; }
+      if (local.ok) toast(local.msgs);
+      else if (remote && remote.msg) toast([remote.msg]);
+      react(reaction);
+      if (!isRealSocial() && local.ok) {
+        // El vecino de ejemplo devuelve el gesto y queda en tu libro.
+        const today = L.dayKey(Date.now());
+        const already = state.social.guestbook.some(e =>
+          e.nickname === n.nickname && L.dayKey(e.at) === today);
+        if (!already) {
+          const back = action === 'sticker'
+            ? { nickname: n.nickname, gesture: 'sticker', sticker: payload.stickerId }
+            : action === 'gift'
+              ? { nickname: n.nickname, gesture: 'gift', gift: payload.giftId }
+              : action === 'useful'
+                ? { nickname: n.nickname, gesture: 'useful-' + payload.kind }
+                : { nickname: n.nickname, gesture: 'caress' };
+          L.receiveGesture(state, back, Date.now());
+        }
+      }
+      save();
+    }
+    $('#visit-caress').addEventListener('click', () =>
+      gesture('caress', {}, 'Prrr… ¡gracias por la caricia! 💗'));
+    root.querySelectorAll('.sticker-btn').forEach(b => b.addEventListener('click', () => {
+      root.querySelectorAll('.sticker-btn').forEach(x => x.classList.remove('selected'));
+      b.classList.add('selected');
+      const s = D.STICKERS.find(x => x.id === b.dataset.sticker);
+      gesture('sticker', { stickerId: s.id }, '¡Qué pegatina tan bonita! ' + s.icon);
+    }));
+    root.querySelectorAll('.gift-btn').forEach(b => b.addEventListener('click', () => {
+      root.querySelectorAll('.gift-btn').forEach(x => x.classList.remove('selected'));
+      b.classList.add('selected');
+      const g = D.GIFTS.find(x => x.id === b.dataset.gift);
+      gesture('gift', { giftId: g.id }, '¡Un regalo! ' + g.icon + ' Gracias.');
+    }));
+    root.querySelectorAll('[data-useful]').forEach(b => b.addEventListener('click', () => {
+      const kind = b.dataset.useful;
+      gesture('useful', { kind },
+        kind === 'regar' ? 'Mi planta te lo agradece 💧🌱' : '¡Mi snack favorito! 🍪');
+    }));
+    $('#visit-favorite').addEventListener('click', e => {
+      const res = L.toggleFavorite(state, n.id);
+      e.currentTarget.textContent = state.social.favorites.includes(n.id)
+        ? '⭐ Favorito' : '☆ Añadir a favoritos';
+      toast(res.msgs); save();
+    });
+    $('#visit-report').addEventListener('click', async () => {
+      const reason = $('#report-reason').value;
+      const local = L.reportProfile(state, n.id, reason, Date.now());
+      if (isRealSocial()) await S.reportRemote(n.id, reason);
+      toast(local.ok ? ['Denuncia enviada. Gracias por cuidar la comunidad.'] : local.msgs);
+      save();
+    });
+    $('#visit-block').addEventListener('click', async () => {
+      if (!confirm('¿Bloquear a ' + n.petName + '? No lo verás en tu lista y no podréis dejaros gestos.')) return;
+      L.blockProfile(state, n.id);
+      if (isRealSocial()) await S.blockRemote(n.id);
+      neighbors = null;
+      toast(['Bloqueado. No volverás a verlo en tu lista.']);
+      save(); close(); render();
     });
   }
   function openAccount() {
@@ -588,8 +1161,8 @@
   }
   function render() {
     renderSync();
-    const panels = { inicio: renderInicio, jugar: renderJugar, tienda: renderTienda,
-      huerto: renderHuerto, ficha: renderFicha, visitas: renderVisitas };
+    const panels = { inicio: renderInicio, casa: renderCasa, jugar: renderJugar,
+      tienda: renderTienda, huerto: renderHuerto, ficha: renderFicha, visitas: renderVisitas };
     for (const [name, fn] of Object.entries(panels)) {
       const el = $('#tab-' + name);
       el.hidden = name !== tab;

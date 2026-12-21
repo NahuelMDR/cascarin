@@ -23,7 +23,9 @@ reescribir nada.
 
 - Un único objeto JSON versionado (`schema: 1`) con mascota, estadísticas,
   inventario, huerto, deseo, rasgos, habilidades, misiones, tienda del día,
-  logros, colección, récords, diario y perfil.
+  logros, colección, récords, diario, perfil, casa (`home`: huecos,
+  piezas, ambientes), carcasa (`shell`) y social (`social`: código de
+  amigo, favoritos, bloqueados, libro de visitas y gestos enviados hoy).
 - `createState()` crea, `normalize()` migra/repara estados antiguos o
   parciales, `applyTime()` aplica el paso del tiempo por pasos horarios.
 - Toda acción (`care`, `buy`, `plant`, `cook`, `minigameFinish`…) muta el
@@ -40,9 +42,12 @@ reescribir nada.
 | Tabla | Contenido | Acceso |
 |---|---|---|
 | `game_saves` | `user_id`, `state` JSONB, `version`, `updated_at` | Solo el dueño (RLS) |
-| `profiles` | `id`, `nickname`, `is_public`, `pet_snapshot` JSONB | Públicos visibles; editar solo el propio |
+| `profiles` | `id`, `nickname`, `is_public`, `pet_snapshot` JSONB, `friend_code` único | Públicos visibles; editar solo el propio |
 | `visits` | visitante, anfitrión, fecha | Leer las propias; crear solo vía RPC |
 | `caresses` | visitante, anfitrión, día (PK triple) | Leer las propias; crear solo vía RPC |
+| `stickers` / `gifts` / `useful_visits` | visitante, anfitrión, día, id/kind | Leer las propias; crear solo vía RPC |
+| `blocks` | bloqueador, bloqueado | Solo el bloqueador; vía RPC |
+| `reports` | denunciante, denunciado, motivo, día | Solo el denunciante; vía RPC |
 
 Decisiones:
 
@@ -51,7 +56,8 @@ Decisiones:
   migrar en cliente es más simple que migrar tablas cada semana.
 - **Foto pública separada** (`pet_snapshot`): lo que ven otros jugadores es
   una foto mínima (nombre, color, etapa, variante, nivel, accesorio,
-  ánimo). Nunca la partida completa, nunca el correo.
+  ánimo, rincón decorado y carcasa). Nunca la partida completa, nunca el
+  correo.
 - **Privacidad por defecto**: `is_public = false` hasta que el jugador lo
   activa en Visitas.
 
@@ -79,10 +85,23 @@ Decisiones:
 - Caricia: RPC `give_caress(target)` — una por visitante/anfitrión/día
   (Europe/Madrid) gracias a la PK de `caresses`; devuelve `ya-hoy` si se
   repite. El visitante no escribe jamás en `game_saves` ajeno.
+- Gestos B1: RPC `leave_sticker`, `send_gift` (1 por anfitrión/día y
+  máximo 5/día) y `useful_visit` (recompensa solo en las 3 primeras del
+  día), con ids de listas cerradas y sin texto libre. El anfitrión se
+  pinta presente en su rincón decorado, en modo lectura.
+- Seguridad social: moderación de apodo en cliente y en servidor
+  (trigger: longitud, sin enlaces, palabras vetadas normalizadas),
+  `block_profile`/`unblock_profile` (corta gestos en ambos sentidos),
+  `report_profile` (motivos cerrados, 1 por perfil/día), `find_by_code`
+  exacto por código de amigo y `my_guestbook` con los gestos recibidos
+  (sin correos, excluye bloqueados). Topes diarios en servidor con día
+  Europe/Madrid; la lógica local aplica los mismos topes en modo ejemplo.
 - Funciones `SECURITY DEFINER` con `search_path` fijado y ejecución solo
-  para `authenticated`.
-- En modo local, Visitas muestra cascarines de ejemplo y la caricia se
-  registra en el navegador, para poder probar la pantalla sin cuentas.
+  para `authenticated`; sin escritura directa del cliente en tablas
+  sociales (RLS sin políticas de escritura y `revoke` explícito).
+- En modo local, Visitas muestra cascarines de ejemplo con su rincón y
+  los gestos funcionan con los mismos topes en el navegador; el vecino
+  de ejemplo devuelve el gesto y queda en tu libro de visitas.
 
 ## Seguridad
 

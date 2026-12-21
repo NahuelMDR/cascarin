@@ -1,0 +1,724 @@
+/* Cascarín · Casa: carcasa, rincón, decoración y parte social.
+   Pensado para móvil estrecho (320-390 px): nada se sale de pantalla,
+   sin scroll horizontal de página y con objetivos táctiles amplios.
+   Contrato de clases con js/app.js: ver nombres tal cual, sin renombrar. */
+
+/* ---------- Tabbar con 7 pestañas ----------
+   Con 7 botones el ancho se reparte a partes iguales y la etiqueta
+   más larga («Visitas») cabe en 320 px reduciendo fuente e icono. */
+.tabbar{
+  width:min(560px,calc(100vw - 12px));
+  bottom:max(10px,env(safe-area-inset-bottom));
+}
+.tabbar button{
+  flex:1 1 0;
+  min-width:0;
+  min-height:44px;
+  justify-content:center;
+  white-space:nowrap;
+}
+.shell{padding-bottom:calc(94px + env(safe-area-inset-bottom))}
+@media(max-width:520px){
+  .tabbar{gap:1px;padding:5px}
+  .tabbar button{font-size:11px;padding:5px 2px}
+  .tabbar button span{font-size:18px}
+}
+@media(max-width:380px){
+  .tabbar{width:calc(100vw - 8px);padding:4px;border-radius:20px}
+  .tabbar button{font-size:10px;padding:5px 1px;border-radius:14px}
+  .tabbar button span{font-size:17px}
+}
+@media(max-width:340px){
+  .tabbar button{font-size:9.5px;letter-spacing:-.2px}
+  .tabbar button span{font-size:16px}
+}
+
+/* ---------- Carcasa de juguete ----------
+   Marco grueso y redondeado con volumen alrededor de la escena.
+   El color viene de --shell-a / --shell-b y el dibujo de data-pattern.
+   En móvil el marco es fino (~10 px a 320 px) para no robar escena. */
+.shell-frame{
+  --shell-a:#8fe3bb;
+  --shell-b:#ffb3d9;
+  position:relative;
+  max-width:100%;
+  padding:clamp(10px,3vw,18px);
+  border-radius:34px;
+  background-color:var(--shell-a);
+  background-image:linear-gradient(150deg,var(--shell-a),var(--shell-b));
+  box-shadow:
+    inset 0 2px 3px rgba(255,255,255,.75),
+    inset 0 -6px 12px rgba(36,53,43,.18),
+    inset 3px 0 8px rgba(255,255,255,.35),
+    0 10px 26px rgba(36,80,55,.22);
+}
+.shell-frame[data-pattern="liso"]{
+  background-image:
+    radial-gradient(120% 60% at 20% 0%,rgba(255,255,255,.5),transparent 55%),
+    linear-gradient(150deg,var(--shell-a),var(--shell-b));
+}
+.shell-frame[data-pattern="puntos"]{
+  background-image:
+    radial-gradient(circle,rgba(255,255,255,.55) 0 3px,transparent 3.6px),
+    radial-gradient(circle,rgba(36,53,43,.10) 0 3px,transparent 3.6px),
+    linear-gradient(150deg,var(--shell-a),var(--shell-b));
+  background-size:24px 24px,24px 24px,100% 100%;
+  background-position:0 0,12px 12px,0 0;
+}
+.shell-frame[data-pattern="rayas"]{
+  background-image:
+    repeating-linear-gradient(45deg,rgba(255,255,255,.30) 0 8px,transparent 8px 22px),
+    linear-gradient(150deg,var(--shell-a),var(--shell-b));
+}
+.shell-frame[data-pattern="hojas"]{
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cpath d='M31 7C19 9 10 18 8 32c14-2 22-11 23-25z' fill='%23ffffff' fill-opacity='.38'/%3E%3Cpath d='M10 30C16 22 22 16 29 10' stroke='%23ffffff' stroke-opacity='.5' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"),
+    linear-gradient(150deg,var(--shell-a),var(--shell-b));
+  background-size:40px 40px,100% 100%;
+}
+.shell-frame[data-pattern="estrellas"]{
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='38' height='38' viewBox='0 0 38 38'%3E%3Cpath d='M19 4l3.4 9.6L32 17l-9.6 3.4L19 30l-3.4-9.6L6 17l9.6-3.4z' fill='%23ffffff' fill-opacity='.45'/%3E%3Ccircle cx='6' cy='33' r='2' fill='%23ffffff' fill-opacity='.4'/%3E%3C/svg%3E"),
+    linear-gradient(150deg,var(--shell-a),var(--shell-b));
+  background-size:38px 38px,100% 100%;
+}
+.shell-frame[data-pattern="cuadros"]{
+  background-image:
+    conic-gradient(rgba(255,255,255,.28) 25%,transparent 0 50%,
+      rgba(255,255,255,.28) 0 75%,transparent 0),
+    linear-gradient(150deg,var(--shell-a),var(--shell-b));
+  background-size:28px 28px,100% 100%;
+}
+/* Pegatina en la esquina inferior derecha del marco: lejos de la
+   mascota y del bocadillo, sin tapar el mueble (que va más arriba). */
+.shell-sticker{
+  position:absolute;
+  right:6px;
+  bottom:6px;
+  z-index:6;
+  width:clamp(28px,8vw,36px);
+  height:clamp(28px,8vw,36px);
+  display:grid;
+  place-items:center;
+  font-size:clamp(16px,4.6vw,20px);
+  line-height:1;
+  background:#fff;
+  border:2px solid rgba(36,53,43,.10);
+  border-radius:50%;
+  box-shadow:0 3px 8px rgba(36,53,43,.22);
+  transform:rotate(10deg);
+  pointer-events:none;
+  user-select:none;
+}
+/* Botones físicos decorativos bajo la escena: pastillas bajitas,
+   centradas, sin tapar contenido ni robar apenas pantalla. */
+.shell-buttons{
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  gap:12px;
+  padding-top:9px;
+}
+.shell-buttons>*{
+  appearance:none;
+  border:0;
+  min-width:38px;
+  height:16px;
+  padding:0 10px;
+  display:grid;
+  place-items:center;
+  font:inherit;
+  font-size:11px;
+  line-height:1;
+  color:rgba(36,53,43,.75);
+  border-radius:999px;
+  background:linear-gradient(180deg,rgba(255,255,255,.85),rgba(255,255,255,.35));
+  box-shadow:
+    inset 0 1px 2px rgba(255,255,255,.9),
+    inset 0 -3px 5px rgba(36,53,43,.20),
+    0 2px 4px rgba(36,53,43,.18);
+}
+.shell-buttons>*:nth-child(2){min-width:52px}
+.shell-buttons>button{cursor:pointer}
+.shell-buttons>button:active{transform:translateY(1px)}
+/* Sin carcasa: ni marco, ni pegatina, ni botones. */
+.shell-frame.shell-hidden{
+  padding:0;
+  background:none;
+  box-shadow:none;
+}
+.shell-frame.shell-hidden .shell-sticker,
+.shell-frame.shell-hidden .shell-buttons{display:none}
+
+/* ---------- Rincón-casa ----------
+   Pared arriba, suelo abajo con su línea clara entre ambos.
+   Colores por variables para que cada tema los cambie sin tocar CSS. */
+.room{
+  --wall-a:#fff6dd;
+  --wall-b:#ffe3c2;
+  --floor-a:#eec39a;
+  --floor-b:#d29a66;
+  --sky-a:#aee3ff;
+  --sky-b:#eafcff;
+  position:relative;
+  overflow:hidden;
+  width:100%;
+  max-width:100%;
+  height:min(320px,68dvh);
+  min-height:238px;
+  border:1px solid rgba(120,72,40,.18);
+  border-radius:24px;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.35),
+    inset 0 -18px 28px rgba(120,72,40,.14);
+  background:
+    /* línea donde la pared toca el suelo */
+    linear-gradient(180deg,transparent 0 calc(72% - 3px),
+      rgba(120,72,40,.38) calc(72% - 3px) 72%,transparent 72%),
+    /* tablones del suelo, solo en su franja */
+    repeating-linear-gradient(90deg,rgba(255,255,255,.16) 0 2px,transparent 2px 54px)
+      bottom / 100% 28% no-repeat,
+    /* luz suave desde arriba */
+    radial-gradient(120% 55% at 50% 0%,rgba(255,255,255,.45),transparent 60%),
+    linear-gradient(180deg,var(--wall-a) 0%,var(--wall-b) 72%,
+      var(--floor-a) 72%,var(--floor-b) 100%);
+}
+/* Ventana con arco, marco claro, cruceta y cielo por variables.
+   El contenido (emoji de sol, luna, nubes…) va centrado dentro. */
+.room-window{
+  position:absolute;
+  z-index:2;
+  width:clamp(68px,23vw,96px);
+  aspect-ratio:4/5;
+  display:grid;
+  place-items:center;
+  font-size:clamp(28px,9vw,38px);
+  line-height:1;
+  text-align:center;
+  overflow:hidden;
+  border:6px solid #fff8ec;
+  border-radius:999px 999px 14px 14px;
+  background:linear-gradient(180deg,var(--sky-a),var(--sky-b));
+  box-shadow:0 4px 12px rgba(120,72,40,.22),
+    inset 0 0 0 2px rgba(120,72,40,.14);
+}
+.room-window::before,
+.room-window::after{
+  content:"";
+  position:absolute;
+  background:rgba(255,248,236,.9);
+  pointer-events:none;
+}
+.room-window::before{left:50%;top:0;bottom:0;width:4px;transform:translateX(-50%)}
+.room-window::after{top:46%;left:0;right:0;height:4px}
+/* Huecos de decoración: emoji grande con sombra suave, en su sitio.
+   Van por detrás de la mascota (z-index menor que .room-pet). */
+.room-slot{
+  position:absolute;
+  z-index:2;
+  line-height:1;
+  text-align:center;
+  filter:drop-shadow(0 5px 6px rgba(120,72,40,.28));
+  pointer-events:none;
+  user-select:none;
+}
+.slot-ventana{top:12px;left:12px}
+.slot-ventana:not(.room-window){font-size:clamp(44px,14vw,60px)}
+.slot-cuadro{top:16px;right:14px;font-size:clamp(38px,12vw,52px)}
+.slot-luz{top:6px;left:50%;transform:translateX(-50%);font-size:clamp(32px,10vw,44px)}
+.slot-planta{left:12px;bottom:34px;z-index:3;font-size:clamp(40px,13vw,56px)}
+.slot-mueble{right:12px;bottom:42px;z-index:3;font-size:clamp(42px,13.5vw,58px)}
+/* Alfombra: elipse en el suelo bajo la mascota; si lleva emoji, centrado. */
+.slot-alfombra{
+  left:50%;
+  bottom:8px;
+  z-index:1;
+  transform:translateX(-50%);
+  width:min(196px,64%);
+  height:44px;
+  display:grid;
+  place-items:center;
+  font-size:28px;
+  border-radius:50%;
+  background:radial-gradient(ellipse at center,
+    rgba(255,255,255,.55) 0 46%,rgba(255,179,217,.55) 47% 72%,
+    rgba(47,158,110,.35) 73% 100%);
+  box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);
+  filter:none;
+}
+/* Mascota centrada abajo, con su bocadillo encima y el nombre debajo.
+   Ancho contenido: ni el bocadillo ni el nombre se salen del rincón. */
+.room-pet{
+  position:absolute;
+  left:50%;
+  bottom:8px;
+  z-index:4;
+  transform:translateX(-50%);
+  width:min(264px,calc(100% - 16px));
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+}
+.room .bubble{
+  max-width:min(240px,calc(100% - 16px));
+  margin-bottom:10px;
+  overflow-wrap:break-word;
+  hyphens:auto;
+}
+.room-pet .pet-svg{
+  width:min(150px,44vw,30dvh);
+  height:auto;
+}
+.room-name{
+  margin-top:2px;
+  max-width:100%;
+  padding:4px 14px;
+  background:rgba(255,255,255,.92);
+  border-radius:999px;
+  font-weight:800;
+  text-align:center;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  box-shadow:0 3px 8px rgba(120,72,40,.16);
+}
+
+/* ---------- Mascota táctil ----------
+   Botón sin estilo con zona amplia de toque y foco visible.
+   Respira suave, parpadea y se aplasta-salta al tocarla (.pet-squash,
+   vale puesta en el botón o en el propio SVG). */
+.pet-touch{
+  appearance:none;
+  border:0;
+  background:transparent;
+  font:inherit;
+  color:inherit;
+  cursor:pointer;
+  min-width:min(184px,58vw);
+  min-height:48px;
+  padding:4px 10px;
+  display:grid;
+  place-items:center;
+  border-radius:28px;
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+}
+.pet-touch:focus-visible{
+  outline:4px solid var(--accent,#2f9e6e);
+  outline-offset:2px;
+}
+.pet-touch .pet-svg,
+.room-pet .pet-svg{
+  transform-origin:50% 100%;
+  animation:pet-breathe 3.2s ease-in-out infinite;
+}
+.pet-touch .pet-svg.sleeping,
+.room-pet .pet-svg.sleeping{animation:none}
+@keyframes pet-breathe{
+  0%,100%{transform:scale(1)}
+  50%{transform:scale(1.02)}
+}
+/* Parpadeo: app.js envuelve los ojos en un grupo .pet-eyes del SVG. */
+.pet-eyes{
+  transform-box:fill-box;
+  transform-origin:center;
+  animation:pet-blink 4.6s ease-in-out infinite;
+}
+@keyframes pet-blink{
+  0%,91%,100%{transform:scaleY(1)}
+  94%{transform:scaleY(.08)}
+  97%{transform:scaleY(1)}
+}
+.pet-touch.pet-squash{animation:pet-squash .6s ease-in-out}
+.pet-svg.pet-squash,
+.pet-touch .pet-svg.pet-squash,
+.room-pet .pet-svg.pet-squash{animation:pet-squash .6s ease-in-out}
+@keyframes pet-squash{
+  0%{transform:scale(1,1)}
+  30%{transform:scale(1.12,.82)}
+  55%{transform:translateY(-14px) scale(.94,1.08)}
+  78%{transform:translateY(0) scale(1.05,.94)}
+  100%{transform:scale(1,1)}
+}
+
+/* ---------- Decoración ---------- */
+/* Fila de huecos: se desplaza en horizontal dentro de su tarjeta,
+   sin empujar el ancho de la página. */
+.slot-tabs{
+  display:flex;
+  gap:8px;
+  max-width:100%;
+  overflow-x:auto;
+  overflow-y:hidden;
+  padding:4px 2px 8px;
+  overscroll-behavior-x:contain;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:thin;
+}
+.slot-tab{
+  flex:0 0 auto;
+  min-height:42px;
+  padding:8px 14px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:#fff;
+  font:inherit;
+  font-weight:700;
+  color:var(--muted);
+  cursor:pointer;
+  white-space:nowrap;
+}
+.slot-tab.active{
+  background:var(--accent);
+  border-color:var(--accent);
+  color:#fff;
+}
+/* Rejilla de objetos: 2 columnas en móvil estrecho, más si hay sitio. */
+.decor-grid{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:10px;
+}
+@media(min-width:560px){
+  .decor-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+.decor-card,
+.theme-card{
+  position:relative;
+  min-width:0;
+  max-width:100%;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:6px;
+  padding:12px 8px;
+  text-align:center;
+  background:var(--soft);
+  border:2px solid var(--line);
+  border-radius:18px;
+}
+button.decor-card,
+button.theme-card{
+  width:100%;
+  font:inherit;
+  color:inherit;
+  cursor:pointer;
+}
+.theme-card{
+  padding:14px 10px;
+  background:linear-gradient(160deg,#fff,#f2faf3);
+}
+.decor-card.selected,
+.theme-card.selected{
+  border-color:var(--accent);
+  background:#eafaf0;
+  box-shadow:0 4px 14px rgba(47,158,110,.18);
+}
+.decor-card.selected::after,
+.theme-card.selected::after{
+  content:"✓";
+  position:absolute;
+  top:6px;
+  right:6px;
+  width:22px;
+  height:22px;
+  display:grid;
+  place-items:center;
+  font-size:13px;
+  font-weight:900;
+  color:#fff;
+  background:var(--accent);
+  border-radius:50%;
+  pointer-events:none;
+}
+.decor-card.owned,
+.theme-card.owned{background:#fff}
+.decor-card.owned .decor-meta,
+.theme-card.owned .decor-meta{color:var(--accent);font-weight:700}
+.decor-card.previewing,
+.theme-card.previewing{
+  border-color:#e58ec0;
+  border-style:dashed;
+  background:#fff0f6;
+}
+.decor-ic{
+  font-size:40px;
+  line-height:1.1;
+  max-width:100%;
+}
+.decor-name{
+  font-weight:800;
+  line-height:1.2;
+  overflow-wrap:anywhere;
+}
+.decor-meta{
+  font-size:13px;
+  color:var(--muted);
+  line-height:1.3;
+  overflow-wrap:anywhere;
+}
+/* Botones de la tarjeta: nunca más anchos que ella, texto que se parte. */
+.decor-card .row,
+.theme-card .row{
+  width:100%;
+  justify-content:center;
+}
+.decor-card button,
+.theme-card button{
+  max-width:100%;
+  min-height:40px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.decor-card .row>*,
+.theme-card .row>*{flex:1 1 auto;min-width:0}
+/* Ambiente (día, noche, lluvia…): pastillas que se reparten y envuelven. */
+.ambient-row{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.ambient-btn{
+  flex:1 1 auto;
+  max-width:100%;
+  min-height:42px;
+  padding:8px 14px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:#fff;
+  font:inherit;
+  font-weight:700;
+  color:var(--muted);
+  cursor:pointer;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.ambient-btn.active{
+  background:var(--accent);
+  border-color:var(--accent);
+  color:#fff;
+}
+/* Barra de vista previa: pegada dentro de su tarjeta al desplazar,
+   siempre por encima de la tabbar, nunca flotando sobre ella. */
+.preview-bar{
+  position:sticky;
+  bottom:calc(80px + env(safe-area-inset-bottom));
+  z-index:5;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px;
+  max-width:100%;
+  margin-top:10px;
+  padding:10px;
+  background:rgba(255,255,255,.97);
+  border:1px solid var(--line);
+  border-radius:16px;
+  box-shadow:var(--shadow);
+}
+.preview-bar>*{min-width:0}
+.preview-bar .btn,
+.preview-bar button{
+  flex:1 1 auto;
+  min-height:42px;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+
+/* ---------- Social: pegatinas, regalos, visitas ---------- */
+.sticker-picker{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(52px,1fr));
+  gap:8px;
+  max-width:100%;
+}
+.sticker-btn{
+  min-width:48px;
+  min-height:48px;
+  padding:6px;
+  display:grid;
+  place-items:center;
+  font-size:28px;
+  line-height:1;
+  background:var(--soft);
+  border:2px solid var(--line);
+  border-radius:16px;
+  cursor:pointer;
+}
+.sticker-btn.selected{
+  border-color:var(--accent);
+  background:#eafaf0;
+  box-shadow:0 4px 12px rgba(47,158,110,.20);
+  transform:scale(1.05);
+}
+.gift-tray{
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(68px,1fr));
+  gap:8px;
+  max-width:100%;
+}
+.gift-btn{
+  min-height:58px;
+  padding:8px 4px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  font:inherit;
+  font-size:13px;
+  font-weight:700;
+  color:inherit;
+  text-align:center;
+  overflow-wrap:anywhere;
+  background:var(--soft);
+  border:2px solid var(--line);
+  border-radius:16px;
+  cursor:pointer;
+}
+.gift-btn.selected{
+  border-color:var(--accent);
+  background:#eafaf0;
+  box-shadow:0 4px 12px rgba(47,158,110,.20);
+}
+/* Libro de visitas */
+.guestbook-entry{
+  margin:8px 0;
+  padding:12px;
+  background:var(--soft);
+  border:1px solid var(--line);
+  border-radius:16px;
+  overflow-wrap:anywhere;
+}
+.guestbook-entry p{margin:4px 0}
+.guestbook-entry time,
+.guestbook-entry small{
+  display:block;
+  font-size:12px;
+  color:var(--muted);
+}
+/* Código de amigo: grande, con aire entre letras, fácil de copiar. */
+.friend-code{
+  padding:12px 8px;
+  font-size:clamp(24px,8vw,34px);
+  font-weight:900;
+  line-height:1.2;
+  letter-spacing:.18em;
+  text-indent:.18em;
+  text-align:center;
+  overflow-wrap:anywhere;
+  user-select:all;
+  background:#fff7dc;
+  border:2px dashed #f2df9e;
+  border-radius:16px;
+}
+/* Postal de visita, con su sello en la esquina. */
+.postal-card{
+  position:relative;
+  max-width:100%;
+  padding:16px 58px 16px 16px;
+  overflow-wrap:anywhere;
+  background:linear-gradient(150deg,#fffdf5,#fff0f6);
+  border:1px solid #f3d9e4;
+  border-radius:20px;
+  box-shadow:var(--shadow);
+}
+.postal-card::after{
+  content:"🌱";
+  position:absolute;
+  top:12px;
+  right:12px;
+  width:38px;
+  height:46px;
+  display:grid;
+  place-items:center;
+  font-size:21px;
+  background:#fff;
+  border:2px dashed #e8b7cd;
+  border-radius:6px;
+  transform:rotate(3deg);
+  pointer-events:none;
+}
+.postal-card p{margin:6px 0}
+/* Acciones de visita: rejilla compacta de 2 columnas. */
+.visit-actions{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px;
+}
+.visit-actions .btn,
+.visit-actions button{
+  width:100%;
+  min-height:44px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+/* Enlace de peligro (borrar, bloquear…): discreto pero tocable. */
+.danger-link{
+  appearance:none;
+  border:0;
+  background:none;
+  display:inline-flex;
+  align-items:center;
+  min-height:40px;
+  padding:10px 8px;
+  font:inherit;
+  font-weight:700;
+  color:#b23b3b;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  cursor:pointer;
+}
+
+/* Foco visible en todo lo tocable de esta hoja. */
+.slot-tab:focus-visible,
+.ambient-btn:focus-visible,
+.sticker-btn:focus-visible,
+.gift-btn:focus-visible,
+.danger-link:focus-visible,
+button.decor-card:focus-visible,
+button.theme-card:focus-visible,
+.decor-card button:focus-visible,
+.theme-card button:focus-visible,
+.preview-bar button:focus-visible,
+.visit-actions button:focus-visible{
+  outline:3px solid var(--accent,#2f9e6e);
+  outline-offset:2px;
+}
+
+/* Textos de la pestaña Casa que se parten antes de desbordar. */
+#tab-casa .card{max-width:100%}
+#tab-casa p,
+#tab-casa li{overflow-wrap:break-word}
+
+/* ---------- Móvil estrecho ---------- */
+@media(max-width:420px){
+  .shell-frame{border-radius:28px}
+  .room{
+    height:min(300px,64dvh);
+    border-radius:20px;
+  }
+  .slot-cuadro{top:12px;right:10px}
+  .slot-planta{left:8px;bottom:30px}
+  .slot-mueble{right:8px;bottom:38px}
+  .decor-grid{gap:8px}
+  .decor-card,.theme-card{padding:10px 6px}
+  .decor-ic{font-size:34px}
+  .postal-card{padding:14px 52px 14px 14px}
+}
+
+/* ---------- Movimiento reducido ---------- */
+@media(prefers-reduced-motion:reduce){
+  .pet-touch .pet-svg,
+  .room-pet .pet-svg,
+  .pet-eyes,
+  .pet-touch.pet-squash,
+  .pet-svg.pet-squash,
+  .pet-touch .pet-svg.pet-squash,
+  .room-pet .pet-svg.pet-squash{animation:none}
+  .sticker-btn.selected{transform:none}
+  .shell-buttons>button:active{transform:none}
+}
+
+/* El rincón es la escena principal: sin el alto mínimo de la escena exterior. */
+.room.scene{min-height:238px}

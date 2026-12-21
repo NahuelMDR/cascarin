@@ -78,17 +78,54 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   con relleno), bocadillo siempre dentro de la escena (ancho máximo con
   margen y texto en varias líneas) y contador de puntos bajo el huevo
   eliminado. Escena, cabecera y rejillas revisadas para 320 px.
-- **Git local inicializado** con primer commit y `.gitignore` que excluye
-  secretos y archivos locales. Sin repo remoto ni push todavía.
+- **Paquete B1 construido (21-12-2026, decisión de Nahuel: antes de
+  publicar)**: pestaña **Casa** con rincón decorable de 8 huecos (pared,
+  suelo, ventana, mueble, luz, planta, cuadro, alfombra), 32 piezas
+  comprables (30-90 monedas, dos especiales 140/150; reventa al 40% sin
+  bucle), vista previa antes de comprar/aplicar, 3 temas completos con
+  lote al −20% de las piezas que faltan y 3 ambientes guardados.
+  **Carcasa moderna de juguete** personalizable (6 colores, 6 dibujos,
+  8 pegatinas) y ocultable, fina en móvil. **Mascota táctil**: respira,
+  parpadea y al tocarla se aplasta/salta con bocadillo (respeta
+  `prefers-reduced-motion`). **Anfitrión presente** en visita, en su
+  rincón con su carcasa y accesorio, reaccionando a caricia, pegatina,
+  regalo y visita útil; visita en modo lectura.
+  **Social mínimo sin texto libre**: libro de pegatinas (8 sellos, 1 por
+  visita y día), regalo diario sin coste de bandeja de 3 cositas
+  efímeras (1 por anfitrión, máximo 5/día), visita útil (regar su planta
+  o dejar su snack favorito; +8 monedas y Expresión solo en las 3
+  primeras del día), código corto de amigo `CAS-XXXX` con buscador,
+  favoritos, postal del rincón descargable como imagen y libro de
+  visitas con quién vino y qué gesto dejó. Topes por fecha de Madrid.
+  **Seguridad desde el día 1**: moderación de apodos en cliente y
+  servidor (longitud, sin enlaces, palabras vetadas normalizadas),
+  bloquear/denunciar (motivos cerrados) y antispam por topes en servidor;
+  `supabase/schema.sql` ampliado de forma idempotente (tablas de
+  pegatinas/regalos/visitas útiles/bloqueos/denuncias, RLS sin escritura
+  directa, RPC seguras). Modo local completo con vecinos de ejemplo que
+  devuelven el gesto a tu libro. Integración sin duplicar: 2 misiones
+  nuevas (decorar/visitar, máximo 1 de las dos al día), 2 logros y
+  diario sin spam. Migración de partidas antiguas sin perder nada.
+- **Git local** con historial limpio y `.gitignore` que excluye secretos
+  y archivos locales. Sin repo remoto ni push todavía.
 
 ## Verificado (21-12-2026)
 
-- `node tests/logic.test.js`: **11 pruebas superadas** (eclosión a toques
-  con grietas guardadas al recargar y recompensa única, migración de
-  partidas anteriores a los toques, cuidados y deseo, paso del tiempo,
-  tienda y venta sin bucle, huerto y cocina completos, misiones sin
-  duplicar, minijuego y tope diario, evolución con variante,
-  rasgos/favorito, migración de estados).
+- `node tests/logic.test.js`: **22 pruebas superadas** (las 11 anteriores
+  —eclosión, migración, cuidados/deseo, tiempo amable, tienda sin bucle,
+  huerto/cocina, misiones, minijuegos, evolución, rasgos— más 11 de B1:
+  datos coherentes, decoración comprar/aplicar/vender puesta, tema con
+  descuento y sin monedas, ambientes, carcasa, apodos vetados con trucos,
+  topes sociales y bloqueo, visita útil solo 3 recompensadas, libro sin
+  spam, migración B1 con ids inválidos y misiones sin 2 de casa/visita).
+- `node tests/smoke-b1.js`: **18/18 pasos** ejecutando la app real en
+  jsdom en modo local: crear/eclosionar, mascota tocable, Casa (huecos,
+  vista previa, comprar/aplicar, ambiente guardar/cambiar/cargar, tema,
+  carcasa color/dibujo/pegatina/ocultar, postal copiar/descargar),
+  Tienda (comprar y vender decoración), Visitas (código, buscador, apodo
+  con enlace rechazado, modal con rincón del anfitrión, pegatina/regalo/
+  visita útil con aviso al repetir, caricia, favorito, libro, bloquear),
+  sin inglés ni referencias a otros juegos y sin errores de consola.
 - Sintaxis de todos los JS comprobada con `node --check`.
 - Servido en local (`python3 -m http.server`): `index.html`, CSS y JS
   responden 200.
@@ -113,9 +150,12 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   pintados en un navegador real ni con el dedo.
 - **Gesto de deslizar en la serpiente** con el dedo: implementado igual que
   en el prototipo que Nahuel ya confirmó, pero no simulado aquí.
-- **Supabase/Google en vivo**: SQL sin ejecutar, OAuth sin conectar,
-  sincronización y conflicto entre dispositivos sin probar contra un
-  proyecto real; visitas/caricias RPC sin probar con dos cuentas.
+- **Supabase/Google en vivo**: SQL sin ejecutar (revisado a mano, sin
+  Postgres disponible en el entorno), OAuth sin conectar, sincronización
+  y conflicto entre dispositivos sin probar contra un proyecto real;
+  gestos sociales, bloqueos, denuncias, código de amigo y libro de
+  visitas RPC sin probar con dos cuentas. Lista de pruebas pendientes al
+  final de `supabase/schema.sql` y en `CONTINUAR.md`.
 - **Cambio real de día** (stock y misiones) y crecimiento largo de cultivos
   de horas: lógica determinista por fecha y probada por pasos, no esperada
   en tiempo real.
@@ -124,9 +164,10 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
 
 ## Siguiente paso
 
-Seguir la checklist de `CONTINUAR.md`: crear el repo público
-`NahuelMDR/cascarin` con GPL-3.0 → Supabase/Google → Cloudflare Pages →
-verificación en producción con el móvil de Nahuel. Desplegar solo con su
-OK. Después de publicar, primer paquete: ganancias transversales (pausa
-amable, misiones acumulables, regreso sin castigo) y **B1 casa escaparate
-+ social mínimo**; ver `docs/ROADMAP.md`.
+**Publicar** (B1 ya está construido): seguir la checklist de
+`CONTINUAR.md`: crear el repo público `NahuelMDR/cascarin` con GPL-3.0 →
+Supabase/Google → Cloudflare Pages → verificación en producción con el
+móvil de Nahuel y dos cuentas (incluido B1 social en real). Desplegar
+solo con su OK. Después de publicar: ganancias transversales (pausa
+amable, misiones acumulables, regreso sin castigo) y B2 complementos;
+ver `docs/ROADMAP.md`.
