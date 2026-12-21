@@ -870,6 +870,889 @@ grant execute on function public.report_profile(uuid, text) to authenticated;
 grant execute on function public.my_guestbook()             to authenticated;
 grant execute on function public.find_by_code(text)         to authenticated;
 
+-- ════════════════════════════════════════════════════════════════════════════
+-- B1.1 · Regalos reales entre jugadores + ayuda en visita
+-- (bandeja de regalos con inventario, frases predefinidas y cuatro ayudas)
+--
+-- Qué añade sobre B1:
+--  · enviar_regalo: regalar UNA decoración, semilla o comida, desde el
+--    inventario propio o comprándola para regalar. Llega a la bandeja del
+--    destinatario y solo entra en su inventario al aceptarlo
+--    (aceptar_regalo). Máximo 3 regalos enviados al día y 1 por amigo y
+--    día (fecha Europe/Madrid). El gesto efímero de B1 (send_gift, tabla
+--    gifts, 5/día sin coste) se mantiene por compatibilidad; son topes
+--    separados y el cliente decide si lo sigue mostrando.
+--  · ayudar_en_visita: una ayuda al día por anfitrión entre regar_huerto,
+--    snack, ordenar_rincon y jugar, con efecto pequeño y acotado sobre la
+--    partida del anfitrión y recompensa al visitante (8 monedas, como en
+--    logic.js) solo en sus 3 primeras ayudas del día, aplicada por el
+--    servidor en la misma transacción que registra la ayuda: no se puede
+--    reclamar dos veces. Comparte tabla y clave primaria con la visita
+--    útil de B1 (useful_visit con regar/snack), así que un cliente viejo y
+--    uno nuevo no pueden duplicar ayuda ni recompensa el mismo día con el
+--    mismo anfitrión. useful_visit se queda tal cual por compatibilidad
+--    (registra sin tocar partidas y su cliente suma la recompensa en
+--    local); el cliente nuevo usa ayudar_en_visita y NO suma monedas por
+--    su cuenta.
+--
+-- Contrato con el cliente (importante):
+--  · Antes de enviar/aceptar/ayudar hay que sincronizar la partida
+--    (pushRemote): el servidor descuenta y suma sobre la partida GUARDADA
+--    en game_saves, no sobre lo que el cliente tenga sin subir.
+--  · enviar_regalo, aceptar_regalo y ayudar_en_visita (cuando toca
+--    recompensa) modifican la partida de quien llama, suben su version y
+--    devuelven {partida, version_partida}: el cliente debe adoptar esa
+--    partida (o hacer pullRemote) antes de seguir guardando, o su próximo
+--    guardado chocará por versión. La ayuda también puede subir la
+--    version del anfitrión si el efecto cambia algo; si el anfitrión
+--    tenía progreso sin sincronizar, su guardado chocará y tendrá que
+--    recargar: es el precio de tocar una partida JSONB ajena y por eso el
+--    efecto solo se escribe si cambia de verdad.
+--  · Sin texto libre: la frase es un id de lista cerrada (6, los de
+--    GIFT_PHRASES en data.js): frase-carino, frase-suerte, frase-gracias,
+--    frase-alegria, frase-pensando y frase-sin-motivo. El texto lo pone
+--    el cliente; el servidor solo acepta el id.
+--  · Comprar para regalar cobra el precio completo de catálogo de abajo,
+--    sin oferta del día ni límite de stock de la tienda (el tope que
+--    manda es el de 3 regalos/día). Los platos cocinados no se pueden
+--    comprar para regalar (no están en la tienda): solo salen del
+--    inventario. Las decoraciones iniciales de precio 0 no se pueden
+--    regalar de ninguna manera, o serían infinitas y gratis (el cliente
+--    garantiza que la inicial siempre está en el rincón).
+--
+-- Límites honestos frente a un cliente manipulado:
+--  · La partida sigue siendo un JSONB que su dueño puede escribir (RLS de
+--    game_saves). El servidor valida contra la partida guardada —que haya
+--    inventario o monedas, topes, bloqueos, frases e ids de lista
+--    cerrada— pero no puede distinguir unas monedas ganadas jugando de
+--    unas escritas a mano en el JSONB. No hay economía autoritativa en
+--    servidor; lo que sí es de servidor y no se puede saltar desde el
+--    cliente es: topes diarios, 1 por amigo y día, bloqueos en ambos
+--    sentidos, aceptar una sola vez, recompensa de ayuda una sola vez y
+--    que nadie escribe directamente en la bandeja ni en partidas ajenas.
+--  · El catálogo de ids y precios de abajo duplica js/data.js (DECOR,
+--    CROPS, BASICS, SPECIALS y RECIPES). Si el cliente cambia un precio o
+--    añade una pieza, hay que tocar también estas funciones o el servidor
+--    rechazará/cobrará distinto que la tienda.
+--  · Cuentas alternativas pueden farmear la recompensa de ayuda y los
+--    regalos entre sí dentro de los topes por cuenta; el servidor no
+--    puede saber que son la misma persona.
+--
+-- Dónde vive cada cosa en el JSONB (nombres reales de logic.js):
+--  · decoracion → home.inventory[decorId] (cantidad de copias sin
+--    colocar; lo colocado vive en home.placed y no se toca).
+--  · semilla    → inventory.seeds[cropId].
+--  · comida     → inventory.food / inventory.sweet (básicos),
+--    inventory.specials[id] (pastel, zumo, galleta) o
+--    inventory.dishes[id] (platos cocinados).
+--  · monedas    → coins. Estadísticas → pet.stats (hunger, joy, energy,
+--    hygiene). Huerto → garden[] con crop y wateredUntil en ms.
+-- ════════════════════════════════════════════════════════════════════════════
+
+-- ── Catálogo en servidor: ids válidos, precios y ruta en el JSONB ──────────
+-- Ayudantes internos: el cliente no los ejecuta; solo los usan las RPC
+-- SECURITY DEFINER de esta sección.
+
+-- Frases predefinidas del regalo (lista cerrada, sin texto libre; los ids
+-- de GIFT_PHRASES en js/data.js).
+create or replace function public.frase_regalo_valida(p_frase text)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$
+  select coalesce(p_frase in (
+    'frase-carino', 'frase-suerte', 'frase-gracias', 'frase-alegria',
+    'frase-pensando', 'frase-sin-motivo'
+  ), false)
+$$;
+
+-- Ids regalables por tipo. Decoración: las 32 piezas de DECOR en data.js.
+-- Semilla: los 7 cultivos de CROPS. Comida: básicos food/sweet, especiales
+-- de SPECIALS y platos de RECIPES (estos últimos solo desde inventario).
+create or replace function public.item_regalo_valido(p_tipo text, p_item text)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$
+  select coalesce(case p_tipo
+    when 'decoracion' then p_item in (
+      'pared-crema', 'pared-menta', 'pared-atardecer', 'pared-noche',
+      'suelo-madera', 'suelo-terracota', 'suelo-musgo', 'suelo-mosaico',
+      'ventana-sol', 'ventana-lluvia', 'ventana-bosque', 'ventana-aurora',
+      'mueble-banquito', 'mueble-sillon', 'mueble-estanteria',
+      'mueble-escritorio',
+      'luz-velita', 'luz-lampara-papel', 'luz-guirnalda', 'luz-farolito-luna',
+      'planta-brote', 'planta-helecho', 'planta-flores', 'planta-olivo',
+      'cuadro-hoja', 'cuadro-sol', 'cuadro-rio', 'cuadro-cometa',
+      'alfombra-lana', 'alfombra-olas', 'alfombra-flores', 'alfombra-arcoiris'
+    )
+    when 'semilla' then p_item in (
+      'lechuga', 'zanahoria', 'tomate', 'fresa', 'maiz', 'calabaza', 'seta'
+    )
+    when 'comida' then p_item in (
+      'food', 'sweet', 'pastel', 'zumo', 'galleta',
+      'ensalada', 'sopa', 'batido', 'tarta', 'salteado', 'banquete'
+    )
+    else false
+  end, false)
+$$;
+
+-- Precio de compra para regalar (precio completo de data.js). Devuelve
+-- null si no se puede comprar: plato cocinado o id desconocido. Las
+-- decoraciones iniciales devuelven 0 y enviar_regalo las rechaza siempre
+-- (gratis e infinitas: el normalize() del cliente garantiza que la pieza
+-- inicial siempre está disponible, así que regalarla la haría reaparecer
+-- y sería un farmeo de regalos; el cliente tampoco las ofrece).
+create or replace function public.precio_item_regalo(p_tipo text, p_item text)
+returns integer
+language sql
+immutable
+set search_path = public
+as $$
+  select case
+    when p_tipo = 'decoracion' then case p_item
+      when 'pared-crema' then 0       when 'pared-menta' then 40
+      when 'pared-atardecer' then 60  when 'pared-noche' then 140
+      when 'suelo-madera' then 0      when 'suelo-terracota' then 35
+      when 'suelo-musgo' then 55      when 'suelo-mosaico' then 80
+      when 'ventana-sol' then 0       when 'ventana-lluvia' then 45
+      when 'ventana-bosque' then 65   when 'ventana-aurora' then 150
+      when 'mueble-banquito' then 0   when 'mueble-sillon' then 75
+      when 'mueble-estanteria' then 85 when 'mueble-escritorio' then 90
+      when 'luz-velita' then 0        when 'luz-lampara-papel' then 30
+      when 'luz-guirnalda' then 50    when 'luz-farolito-luna' then 80
+      when 'planta-brote' then 0      when 'planta-helecho' then 30
+      when 'planta-flores' then 50    when 'planta-olivo' then 85
+      when 'cuadro-hoja' then 0       when 'cuadro-sol' then 35
+      when 'cuadro-rio' then 65       when 'cuadro-cometa' then 90
+      when 'alfombra-lana' then 0     when 'alfombra-olas' then 30
+      when 'alfombra-flores' then 55  when 'alfombra-arcoiris' then 85
+      else null end
+    when p_tipo = 'semilla' then case p_item
+      when 'lechuga' then 4   when 'zanahoria' then 5  when 'tomate' then 6
+      when 'fresa' then 8     when 'maiz' then 9       when 'calabaza' then 12
+      when 'seta' then 16
+      else null end
+    when p_tipo = 'comida' then case p_item
+      when 'food' then 8      when 'sweet' then 6
+      when 'pastel' then 30   when 'zumo' then 22      when 'galleta' then 16
+      else null end
+    else null
+  end
+$$;
+
+-- Ruta del objeto dentro del JSONB de la partida (ver cabecera).
+create or replace function public.ruta_inventario_regalo(p_tipo text, p_item text)
+returns text[]
+language sql
+immutable
+set search_path = public
+as $$
+  select case
+    when p_tipo = 'decoracion' then array['home', 'inventory', p_item]
+    when p_tipo = 'semilla'    then array['inventory', 'seeds', p_item]
+    when p_tipo = 'comida' and p_item in ('food', 'sweet')
+      then array['inventory', p_item]
+    when p_tipo = 'comida' and p_item in ('pastel', 'zumo', 'galleta')
+      then array['inventory', 'specials', p_item]
+    when p_tipo = 'comida'     then array['inventory', 'dishes', p_item]
+    else null
+  end
+$$;
+
+-- Número guardado en una ruta del JSONB; si falta o no es número (partida
+-- antigua o manipulada), devuelve el valor por defecto en vez de romper.
+create or replace function public.numero_estado(estado jsonb, ruta text[],
+                                                defecto numeric)
+returns numeric
+language sql
+immutable
+set search_path = public
+as $$
+  select case when jsonb_typeof(estado #> ruta) = 'number'
+              then (estado #>> ruta)::numeric
+              else defecto end
+$$;
+
+-- Garantiza que cada tramo de la ruta sea un objeto (crea {} donde falte o
+-- haya otra cosa), para que jsonb_set no falle con partidas antiguas a las
+-- que aún les falte, p. ej., home.inventory.
+create or replace function public.asegurar_rama(estado jsonb, ruta text[])
+returns jsonb
+language plpgsql
+immutable
+set search_path = public
+as $$
+declare
+  i integer;
+  parcial text[];
+begin
+  if jsonb_typeof(estado) is distinct from 'object' then
+    estado := '{}'::jsonb;
+  end if;
+  for i in 1..coalesce(array_length(ruta, 1), 0) loop
+    parcial := ruta[1:i];
+    if jsonb_typeof(estado #> parcial) is distinct from 'object' then
+      estado := jsonb_set(estado, parcial, '{}'::jsonb, true);
+    end if;
+  end loop;
+  return estado;
+end;
+$$;
+
+-- Mensaje en castellano para cada motivo de rechazo de esta sección (los
+-- códigos sin-sesion/uno-mismo/no-disponible/ya-hoy/tope-dia/no-permitido
+-- son los mismos que ya traduce storage.js).
+create or replace function public.mensaje_motivo_social(motivo text)
+returns text
+language sql
+immutable
+set search_path = public
+as $$
+  select case motivo
+    when 'sin-sesion' then 'Entra con Google para hacerlo de verdad.'
+    when 'uno-mismo' then 'No puedes hacerlo contigo mismo.'
+    when 'no-disponible' then 'Ese cascarín no recibe visitas ahora mismo.'
+    when 'no-permitido' then 'Eso no está permitido.'
+    when 'cantidad-no-valida' then 'Solo se puede regalar una cosa cada vez.'
+    when 'no-se-puede-comprar'
+      then 'Eso no se puede comprar para regalar; sale de tu inventario.'
+    when 'sin-inventario' then 'No tienes eso en tu inventario.'
+    when 'sin-monedas' then 'No tienes monedas suficientes para comprarlo.'
+    when 'sin-partida'
+      then 'Primero sincroniza tu partida y vuelve a intentarlo.'
+    when 'ya-hoy' then 'Ya lo has hecho hoy con este cascarín. Vuelve mañana.'
+    when 'tope-dia' then 'Ya has llegado al tope de hoy. Vuelve mañana.'
+    when 'no-encontrado' then 'Ese regalo ya no está en tu bandeja.'
+    when 'ya-aceptado' then 'Ese regalo ya lo habías aceptado.'
+    when 'inventario-lleno' then 'Tu inventario está llenísimo de eso.'
+    else 'No se pudo hacer. Inténtalo otra vez.'
+  end
+$$;
+
+revoke all on function public.frase_regalo_valida(text)            from public, anon, authenticated;
+revoke all on function public.item_regalo_valido(text, text)       from public, anon, authenticated;
+revoke all on function public.precio_item_regalo(text, text)       from public, anon, authenticated;
+revoke all on function public.ruta_inventario_regalo(text, text)   from public, anon, authenticated;
+revoke all on function public.numero_estado(jsonb, text[], numeric) from public, anon, authenticated;
+revoke all on function public.asegurar_rama(jsonb, text[])         from public, anon, authenticated;
+revoke all on function public.mensaje_motivo_social(text)          from public, anon, authenticated;
+
+-- ── Bandeja de regalos ──────────────────────────────────────────────────────
+-- Una fila por regalo real. El índice único (remitente, destinatario, día)
+-- ES el tope de 1 por amigo y día, aunque dos peticiones lleguen a la vez;
+-- el tope de 3 enviados al día lo cuenta enviar_regalo bajo cerrojo.
+-- cantidad es siempre 1 en B1.1 (la columna deja sitio a futuro sin
+-- cambiar la firma, pero hoy el servidor rechaza otra cantidad).
+create table if not exists public.bandeja_de_regalos (
+  id              bigint generated always as identity primary key,
+  remitente_id    uuid not null references auth.users (id) on delete cascade,
+  destinatario_id uuid not null references auth.users (id) on delete cascade,
+  tipo            text not null check (tipo in ('decoracion', 'semilla', 'comida')),
+  item_id         text not null check (item_id ~ '^[a-z0-9-]+$'),
+  cantidad        integer not null default 1 check (cantidad = 1),
+  frase_id        text not null check (frase_id in (
+    'frase-carino', 'frase-suerte', 'frase-gracias', 'frase-alegria',
+    'frase-pensando', 'frase-sin-motivo')),
+  comprado        boolean not null default false,
+  estado          text not null default 'pendiente'
+                    check (estado in ('pendiente', 'aceptado')),
+  dia             date not null default (now() at time zone 'Europe/Madrid')::date,
+  creado_en       timestamptz not null default now(),
+  aceptado_en     timestamptz,
+  check (remitente_id <> destinatario_id),
+  check (estado = 'pendiente' or aceptado_en is not null)
+);
+create unique index if not exists bandeja_de_regalos_uno_por_amigo_dia
+  on public.bandeja_de_regalos (remitente_id, destinatario_id, dia);
+create index if not exists bandeja_de_regalos_destinatario_idx
+  on public.bandeja_de_regalos (destinatario_id, estado, creado_en desc);
+create index if not exists bandeja_de_regalos_remitente_dia_idx
+  on public.bandeja_de_regalos (remitente_id, dia desc);
+
+-- RLS: solo el destinatario lee los suyos; sin escritura directa de
+-- clientes (ni insertar, ni aceptar a mano, ni borrar): todo pasa por las
+-- RPC SECURITY DEFINER de abajo.
+alter table public.bandeja_de_regalos enable row level security;
+drop policy if exists "bandeja de regalos: leer propios" on public.bandeja_de_regalos;
+create policy "bandeja de regalos: leer propios" on public.bandeja_de_regalos
+  for select using (auth.uid() = destinatario_id);
+revoke insert, update, delete on public.bandeja_de_regalos from anon, authenticated;
+grant select on public.bandeja_de_regalos to authenticated;
+
+-- ── RPC de regalos ──────────────────────────────────────────────────────────
+-- Todas SECURITY DEFINER con search_path fijo y auth.uid() comprobado.
+-- Devuelven {ok, motivo, mensaje, ...}: motivo es un código estable (o
+-- null si ok) y mensaje el texto en castellano listo para enseñar.
+
+-- Enviar un regalo real: descuenta del inventario del remitente dentro de
+-- su JSONB (o cobra las monedas si comprado) e inserta en la bandeja del
+-- destinatario, todo en una transacción con la fila de su partida
+-- bloqueada (for update) para que dos envíos simultáneos no gasten dos
+-- veces el mismo objeto ni las mismas monedas. Valida: sesión, perfil
+-- público del destinatario y bloqueo en ambos sentidos (social_guard, sin
+-- revelar cuál de las dos cosas pasa), cantidad 1, tipo+item y frase de
+-- lista cerrada, topes 3/día y 1 por amigo/día (fecha Europe/Madrid) y
+-- saldo o inventario suficientes según la partida guardada.
+create or replace function public.enviar_regalo(
+  destinatario uuid,
+  tipo text,
+  item_id text,
+  cantidad integer,
+  frase_id text,
+  comprado boolean
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  yo uuid := auth.uid();
+  hoy date := public.social_today();
+  motivo text;
+  precio integer;
+  ruta text[];
+  mi_estado jsonb;
+  tengo numeric;
+  monedas numeric;
+  enviados integer;
+  nuevo_id bigint;
+  nueva_version integer;
+begin
+  if yo is null then
+    return jsonb_build_object('ok', false, 'motivo', 'sin-sesion',
+      'mensaje', public.mensaje_motivo_social('sin-sesion'));
+  end if;
+  motivo := public.social_guard(destinatario);
+  if motivo is not null then
+    return jsonb_build_object('ok', false, 'motivo', motivo,
+      'mensaje', public.mensaje_motivo_social(motivo));
+  end if;
+  -- El cliente llama «decor» a la decoración; se guarda el nombre
+  -- canónico «decoracion» y la bandeja siempre devuelve ese.
+  if tipo = 'decor' then
+    tipo := 'decoracion';
+  end if;
+  if cantidad is distinct from 1 then
+    return jsonb_build_object('ok', false, 'motivo', 'cantidad-no-valida',
+      'mensaje', public.mensaje_motivo_social('cantidad-no-valida'));
+  end if;
+  if not public.item_regalo_valido(tipo, item_id) then
+    return jsonb_build_object('ok', false, 'motivo', 'no-permitido',
+      'mensaje', 'Esa cosa no se puede regalar.');
+  end if;
+  if not public.frase_regalo_valida(frase_id) then
+    return jsonb_build_object('ok', false, 'motivo', 'no-permitido',
+      'mensaje', 'Elige una de las frases de la lista.');
+  end if;
+  comprado := coalesce(comprado, false);
+  precio := public.precio_item_regalo(tipo, item_id);
+  if tipo = 'decoracion' and precio = 0 then
+    return jsonb_build_object('ok', false, 'motivo', 'no-permitido',
+      'mensaje', 'La pieza inicial de tu rincón no se regala.');
+  end if;
+  if comprado and (precio is null or precio <= 0) then
+    return jsonb_build_object('ok', false, 'motivo', 'no-se-puede-comprar',
+      'mensaje', public.mensaje_motivo_social('no-se-puede-comprar'));
+  end if;
+  -- Cerrojo por remitente: conteo de topes e inserción no se pisan entre
+  -- peticiones simultáneas del mismo jugador.
+  perform pg_advisory_xact_lock(hashtext('bandeja-regalos:' || yo::text));
+  if exists (select 1 from public.bandeja_de_regalos b
+             where b.remitente_id = yo
+               and b.destinatario_id = destinatario
+               and b.dia = hoy) then
+    return jsonb_build_object('ok', false, 'motivo', 'ya-hoy',
+      'mensaje', 'Hoy ya le has regalado algo. Mañana podrás otra vez.');
+  end if;
+  select count(*) into enviados from public.bandeja_de_regalos b
+   where b.remitente_id = yo and b.dia = hoy;
+  if enviados >= 3 then
+    return jsonb_build_object('ok', false, 'motivo', 'tope-dia',
+      'mensaje', 'Hoy ya has enviado tus 3 regalos. Mañana, más.',
+      'enviados_hoy', enviados, 'restantes_hoy', 0);
+  end if;
+  -- Partida del remitente bloqueada: el descuento y el alta en la bandeja
+  -- van juntos o no va ninguno.
+  select g.state into mi_estado
+    from public.game_saves g
+   where g.user_id = yo
+     for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'motivo', 'sin-partida',
+      'mensaje', public.mensaje_motivo_social('sin-partida'));
+  end if;
+  ruta := public.ruta_inventario_regalo(tipo, item_id);
+  mi_estado := public.asegurar_rama(
+    mi_estado, ruta[1:array_length(ruta, 1) - 1]);
+  if comprado then
+    monedas := public.numero_estado(mi_estado, array['coins'], 0);
+    if monedas < precio then
+      return jsonb_build_object('ok', false, 'motivo', 'sin-monedas',
+        'mensaje', public.mensaje_motivo_social('sin-monedas'),
+        'precio', precio, 'monedas', monedas);
+    end if;
+    mi_estado := jsonb_set(mi_estado, array['coins'],
+                           to_jsonb(monedas - precio), true);
+  else
+    tengo := floor(public.numero_estado(mi_estado, ruta, 0));
+    if tengo < 1 then
+      return jsonb_build_object('ok', false, 'motivo', 'sin-inventario',
+        'mensaje', public.mensaje_motivo_social('sin-inventario'));
+    end if;
+    mi_estado := jsonb_set(mi_estado, ruta, to_jsonb(tengo - 1), true);
+  end if;
+  begin
+    update public.game_saves g
+       set state = mi_estado, version = g.version + 1
+     where g.user_id = yo
+     returning g.version into nueva_version;
+    insert into public.bandeja_de_regalos
+      (remitente_id, destinatario_id, tipo, item_id, cantidad, frase_id,
+       comprado, dia)
+    values (yo, destinatario, tipo, item_id, 1, frase_id, comprado, hoy)
+    returning id into nuevo_id;
+  exception when unique_violation then
+    -- Respaldo del índice único 1 por amigo y día: la subtransacción
+    -- deshace también el descuento, así que no se pierde el objeto.
+    return jsonb_build_object('ok', false, 'motivo', 'ya-hoy',
+      'mensaje', 'Hoy ya le has regalado algo. Mañana podrás otra vez.');
+  end;
+  return jsonb_build_object(
+    'ok', true, 'motivo', null, 'mensaje', 'Regalo enviado. ¡Qué detalle!',
+    'regalo_id', nuevo_id,
+    'precio_pagado', case when comprado then precio else 0 end,
+    'enviados_hoy', enviados + 1,
+    'restantes_hoy', greatest(0, 2 - enviados),
+    'partida', mi_estado, 'version_partida', nueva_version);
+end;
+$$;
+
+-- Aceptar un regalo de la bandeja: solo el destinatario, una sola vez. La
+-- fila del regalo se bloquea y la transición pendiente → aceptado se hace
+-- en la misma transacción que suma el objeto al inventario correcto de su
+-- JSONB, así que aceptar dos veces (doble toque o dos dispositivos) suma
+-- una sola. Si entre el envío y la aceptación hubo un bloqueo en algún
+-- sentido, no se puede aceptar (queda pendiente por si se desbloquea).
+create or replace function public.aceptar_regalo(regalo_id bigint)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  yo uuid := auth.uid();
+  regalo public.bandeja_de_regalos%rowtype;
+  mi_estado jsonb;
+  ruta text[];
+  tengo numeric;
+  tope integer;
+  nueva_version integer;
+  actualizados integer;
+begin
+  if yo is null then
+    return jsonb_build_object('ok', false, 'motivo', 'sin-sesion',
+      'mensaje', public.mensaje_motivo_social('sin-sesion'));
+  end if;
+  -- Solo se ve el regalo si es para mí: el de otra persona es
+  -- «no-encontrado», igual que si no existiera.
+  select * into regalo
+    from public.bandeja_de_regalos b
+   where b.id = regalo_id and b.destinatario_id = yo
+     for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'motivo', 'no-encontrado',
+      'mensaje', public.mensaje_motivo_social('no-encontrado'));
+  end if;
+  if regalo.estado <> 'pendiente' then
+    return jsonb_build_object('ok', false, 'motivo', 'ya-aceptado',
+      'mensaje', public.mensaje_motivo_social('ya-aceptado'));
+  end if;
+  if public.is_blocked_either(yo, regalo.remitente_id) then
+    return jsonb_build_object('ok', false, 'motivo', 'no-disponible',
+      'mensaje', public.mensaje_motivo_social('no-disponible'));
+  end if;
+  select g.state into mi_estado
+    from public.game_saves g
+   where g.user_id = yo
+     for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'motivo', 'sin-partida',
+      'mensaje', public.mensaje_motivo_social('sin-partida'));
+  end if;
+  ruta := public.ruta_inventario_regalo(regalo.tipo, regalo.item_id);
+  mi_estado := public.asegurar_rama(
+    mi_estado, ruta[1:array_length(ruta, 1) - 1]);
+  tengo := greatest(0, floor(public.numero_estado(mi_estado, ruta, 0)));
+  -- Tope como el normalize() y la compra del cliente (999 por objeto):
+  -- si ya está lleno, el regalo queda pendiente en vez de perderse al
+  -- recortar.
+  tope := 999;
+  if tengo >= tope then
+    return jsonb_build_object('ok', false, 'motivo', 'inventario-lleno',
+      'mensaje', public.mensaje_motivo_social('inventario-lleno'));
+  end if;
+  mi_estado := jsonb_set(mi_estado, ruta, to_jsonb(tengo + regalo.cantidad),
+                         true);
+  update public.bandeja_de_regalos b
+     set estado = 'aceptado', aceptado_en = now()
+   where b.id = regalo.id and b.estado = 'pendiente';
+  get diagnostics actualizados = row_count;
+  if actualizados = 0 then
+    return jsonb_build_object('ok', false, 'motivo', 'ya-aceptado',
+      'mensaje', public.mensaje_motivo_social('ya-aceptado'));
+  end if;
+  update public.game_saves g
+     set state = mi_estado, version = g.version + 1
+   where g.user_id = yo
+   returning g.version into nueva_version;
+  return jsonb_build_object(
+    'ok', true, 'motivo', null, 'mensaje', 'Regalo guardado en tu inventario.',
+    'regalo_id', regalo.id, 'tipo', regalo.tipo, 'item_id', regalo.item_id,
+    'cantidad', regalo.cantidad, 'frase_id', regalo.frase_id,
+    'partida', mi_estado, 'version_partida', nueva_version);
+end;
+$$;
+
+-- Bandeja propia: regalos pendientes, del más reciente al más antiguo,
+-- máximo 50, con el apodo del remitente y sin correos. Incluye
+-- remitente_id solo para poder bloquear/denunciar desde la bandeja, igual
+-- que el libro de visitas. Los de quien haya bloqueo en algún sentido no
+-- se muestran (y aceptar_regalo también los rechaza). Sin sesión: [].
+create or replace function public.bandeja_regalos()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  resultado jsonb;
+begin
+  if auth.uid() is null then
+    return '[]'::jsonb;
+  end if;
+  select coalesce(jsonb_agg(entrada order by creado desc), '[]'::jsonb)
+    into resultado
+  from (
+    select jsonb_build_object(
+             'regalo_id', b.id,
+             'remitente_id', b.remitente_id,
+             'apodo_remitente', coalesce(p.nickname, 'Jugador'),
+             'tipo', b.tipo,
+             'item_id', b.item_id,
+             'cantidad', b.cantidad,
+             'frase_id', b.frase_id,
+             'comprado', b.comprado,
+             'dia', b.dia,
+             'creado_en', b.creado_en
+           ) as entrada,
+           b.creado_en as creado
+      from public.bandeja_de_regalos b
+      left join public.profiles p on p.id = b.remitente_id
+     where b.destinatario_id = auth.uid()
+       and b.estado = 'pendiente'
+       and not public.is_blocked_either(auth.uid(), b.remitente_id)
+     order by b.creado_en desc
+     limit 50
+  ) pendientes;
+  return resultado;
+end;
+$$;
+
+-- ── Ayuda en visita (amplía la visita útil de B1 sin duplicarla) ───────────
+-- useful_visits pasa a aceptar las cuatro acciones nuevas además de las de
+-- B1 (regar/snack, que quedan para clientes viejos). La clave primaria
+-- (visitante, anfitrión, día) sigue siendo el tope de 1 ayuda por
+-- anfitrión y día, compartido entre useful_visit y ayudar_en_visita.
+alter table public.useful_visits
+  drop constraint if exists useful_visits_kind_check;
+alter table public.useful_visits
+  add constraint useful_visits_kind_check
+  check (kind in ('regar', 'snack', 'regar_huerto', 'ordenar_rincon', 'jugar'));
+
+-- Ayudar en una visita: una acción al día por anfitrión, de lista cerrada,
+-- con efecto pequeño y acotado sobre la partida del anfitrión:
+--  · regar_huerto: cada bancal plantado queda regado hasta dentro de 2
+--    horas, como el riego propio de logic.js (wateredUntil = ahora + 2 h),
+--    sin empujar más allá lo que ya estuviera regado: varios visitantes
+--    el mismo día no pueden estirarlo, y el crecimiento ya tiene su tope
+--    en las fórmulas del cliente. +1 de alegría.
+--  · snack: +6 de hambre (barriga) y +4 de alegría.
+--  · ordenar_rincon: +3 de alegría y +2 de higiene.
+--  · jugar: +5 de alegría y +2 de energía.
+-- Todas las estadísticas se recortan a 0–100, así que el efecto no se
+-- puede inflar por muchas visitas que reciba: como mucho llena la barra.
+-- La recompensa al visitante es de 8 monedas (como en logic.js), solo en
+-- sus 3 primeras ayudas del día contando también las visitas útiles de
+-- B1, y la suma el servidor a su partida en la misma transacción que
+-- registra la ayuda: repetir la llamada devuelve ya-hoy y no vuelve a
+-- pagar. El cliente nuevo no debe sumar monedas por su cuenta.
+create or replace function public.ayudar_en_visita(anfitrion uuid,
+                                                   accion text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  yo uuid := auth.uid();
+  hoy date := public.social_today();
+  motivo text;
+  hechas integer;
+  toca_recompensa boolean;
+  estado_anfitrion jsonb;
+  estado_original jsonb;
+  mi_estado jsonb;
+  nueva_version integer;
+  insertados integer;
+  ahora_ms bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
+  jardin jsonb;
+  jardin_nuevo jsonb;
+  parcela jsonb;
+  bancales_regados integer := 0;
+  hambre numeric;
+  alegria numeric;
+  energia numeric;
+  higiene numeric;
+begin
+  if yo is null then
+    return jsonb_build_object('ok', false, 'motivo', 'sin-sesion',
+      'mensaje', public.mensaje_motivo_social('sin-sesion'),
+      'toca_recompensa', false, 'recompensa_monedas', 0, 'rewarded', false);
+  end if;
+  motivo := public.social_guard(anfitrion);
+  if motivo is not null then
+    return jsonb_build_object('ok', false, 'motivo', motivo,
+      'mensaje', public.mensaje_motivo_social(motivo),
+      'toca_recompensa', false, 'recompensa_monedas', 0, 'rewarded', false);
+  end if;
+  -- El cliente usa regar/ordenar; se aceptan como alias y se registra el
+  -- nombre canónico (regar_huerto/ordenar_rincon).
+  accion := case accion
+    when 'regar' then 'regar_huerto'
+    when 'ordenar' then 'ordenar_rincon'
+    else accion end;
+  if accion is null or accion not in
+       ('regar_huerto', 'snack', 'ordenar_rincon', 'jugar') then
+    return jsonb_build_object('ok', false, 'motivo', 'no-permitido',
+      'mensaje', 'Esa ayuda no existe.',
+      'toca_recompensa', false, 'recompensa_monedas', 0, 'rewarded', false);
+  end if;
+  -- Mismo cerrojo que useful_visit: el conteo de las 3 primeras ayudas con
+  -- recompensa no se pisa entre clientes viejos y nuevos ni en paralelo.
+  perform pg_advisory_xact_lock(hashtext('utiles:' || yo::text));
+  if exists (select 1 from public.useful_visits u
+             where u.visitor_id = yo and u.host_id = anfitrion
+               and u.day = hoy) then
+    return jsonb_build_object('ok', false, 'motivo', 'ya-hoy',
+      'mensaje', 'Hoy ya le has echado una mano. Mañana podrás otra vez.',
+      'toca_recompensa', false, 'recompensa_monedas', 0, 'rewarded', false);
+  end if;
+  select count(*) into hechas from public.useful_visits u
+   where u.visitor_id = yo and u.day = hoy;
+  toca_recompensa := hechas < 3;
+  -- Bloqueo de las dos partidas en orden de uuid: dos jugadores
+  -- ayudándose a la vez no se quedan esperando el uno al otro.
+  perform 1 from public.game_saves g
+   where g.user_id in (yo, anfitrion)
+   order by g.user_id
+     for update;
+  select g.state into estado_anfitrion
+    from public.game_saves g where g.user_id = anfitrion;
+  if not found then
+    -- Perfil público sin partida guardada: no hay dónde aplicar el
+    -- efecto y no se registra la ayuda (ni se paga recompensa).
+    return jsonb_build_object('ok', false, 'motivo', 'no-disponible',
+      'mensaje', public.mensaje_motivo_social('no-disponible'),
+      'toca_recompensa', false, 'recompensa_monedas', 0, 'rewarded', false);
+  end if;
+  if toca_recompensa then
+    select g.state into mi_estado
+      from public.game_saves g where g.user_id = yo;
+    if not found then
+      return jsonb_build_object('ok', false, 'motivo', 'sin-partida',
+        'mensaje', public.mensaje_motivo_social('sin-partida'),
+        'toca_recompensa', false, 'recompensa_monedas', 0,
+        'rewarded', false);
+    end if;
+  end if;
+  estado_original := estado_anfitrion;
+  estado_anfitrion := public.asegurar_rama(
+    estado_anfitrion, array['pet', 'stats']);
+  hambre  := public.numero_estado(estado_anfitrion,
+               array['pet', 'stats', 'hunger'], 78);
+  alegria := public.numero_estado(estado_anfitrion,
+               array['pet', 'stats', 'joy'], 75);
+  energia := public.numero_estado(estado_anfitrion,
+               array['pet', 'stats', 'energy'], 82);
+  higiene := public.numero_estado(estado_anfitrion,
+               array['pet', 'stats', 'hygiene'], 85);
+  if accion = 'regar_huerto' then
+    if jsonb_typeof(estado_anfitrion -> 'garden') = 'array' then
+      jardin := estado_anfitrion -> 'garden';
+      jardin_nuevo := '[]'::jsonb;
+      for parcela in select value from jsonb_array_elements(jardin) loop
+        if jsonb_typeof(parcela) = 'object'
+           and coalesce(parcela ->> 'crop', '') <> ''
+           and public.numero_estado(parcela, array['wateredUntil'], 0)
+                 < ahora_ms + 7200000 then
+          parcela := jsonb_set(parcela, array['wateredUntil'],
+                               to_jsonb(ahora_ms + 7200000), true);
+          bancales_regados := bancales_regados + 1;
+        end if;
+        jardin_nuevo := jardin_nuevo || jsonb_build_array(parcela);
+      end loop;
+      estado_anfitrion := jsonb_set(estado_anfitrion, array['garden'],
+                                    jardin_nuevo, true);
+    end if;
+    alegria := alegria + 1;
+  elsif accion = 'snack' then
+    hambre := hambre + 6;
+    alegria := alegria + 4;
+  elsif accion = 'ordenar_rincon' then
+    alegria := alegria + 3;
+    higiene := higiene + 2;
+  else  -- jugar
+    alegria := alegria + 5;
+    energia := energia + 2;
+  end if;
+  -- Solo se escriben las estadísticas que toca la acción, recortadas a
+  -- 0–100 igual que clamp() en logic.js.
+  if accion = 'snack' then
+    estado_anfitrion := jsonb_set(estado_anfitrion,
+      array['pet', 'stats', 'hunger'],
+      to_jsonb(greatest(0, least(100, hambre))), true);
+  end if;
+  if accion = 'ordenar_rincon' then
+    estado_anfitrion := jsonb_set(estado_anfitrion,
+      array['pet', 'stats', 'hygiene'],
+      to_jsonb(greatest(0, least(100, higiene))), true);
+  end if;
+  if accion = 'jugar' then
+    estado_anfitrion := jsonb_set(estado_anfitrion,
+      array['pet', 'stats', 'energy'],
+      to_jsonb(greatest(0, least(100, energia))), true);
+  end if;
+  estado_anfitrion := jsonb_set(estado_anfitrion,
+    array['pet', 'stats', 'joy'],
+    to_jsonb(greatest(0, least(100, alegria))), true);
+  -- Registro primero: si otra petición ganó la carrera, no se aplica
+  -- efecto ni recompensa (aún no se ha escrito ninguna partida).
+  insert into public.useful_visits (visitor_id, host_id, day, kind, rewarded)
+  values (yo, anfitrion, hoy, accion, toca_recompensa)
+  on conflict (visitor_id, host_id, day) do nothing;
+  get diagnostics insertados = row_count;
+  if insertados = 0 then
+    return jsonb_build_object('ok', false, 'motivo', 'ya-hoy',
+      'mensaje', 'Hoy ya le has echado una mano. Mañana podrás otra vez.',
+      'toca_recompensa', false, 'recompensa_monedas', 0, 'rewarded', false);
+  end if;
+  -- La partida del anfitrión solo se reescribe (y su version solo sube)
+  -- si el efecto cambia algo de verdad.
+  if estado_anfitrion is distinct from estado_original then
+    update public.game_saves g
+       set state = estado_anfitrion, version = g.version + 1
+     where g.user_id = anfitrion;
+  end if;
+  if toca_recompensa then
+    mi_estado := jsonb_set(mi_estado, array['coins'],
+      to_jsonb(public.numero_estado(mi_estado, array['coins'], 0) + 8),
+      true);
+    update public.game_saves g
+       set state = mi_estado, version = g.version + 1
+     where g.user_id = yo
+     returning g.version into nueva_version;
+  end if;
+  return jsonb_build_object(
+    'ok', true, 'motivo', null,
+    'mensaje', case accion
+      when 'regar_huerto' then 'Has regado su huerto. ¡Gracias por la ayuda!'
+      when 'snack' then 'Le has dejado un snack. ¡Qué rico!'
+      when 'ordenar_rincon' then 'Le has ordenado el rincón. ¡Qué gusto!'
+      else 'Habéis jugado un rato. ¡Qué bien lo habéis pasado!' end,
+    'accion', accion,
+    'toca_recompensa', toca_recompensa,
+    'recompensa_monedas', case when toca_recompensa then 8 else 0 end,
+    'rewarded', toca_recompensa,
+    'ayudas_hoy', hechas + 1,
+    'efecto', jsonb_build_object('bancales_regados', bancales_regados),
+    'partida', case when toca_recompensa then mi_estado else null end,
+    'version_partida', nueva_version);
+end;
+$$;
+
+-- Libro de visitas: igual que en B1, pero regar_huerto se presenta como
+-- «regar» para que un cliente viejo lo entienda; ordenar_rincon y jugar
+-- llegan con su nombre nuevo (kind: pegatina | regalo | regar | snack |
+-- ordenar_rincon | jugar | caricia). Los regalos reales no salen aquí:
+-- tienen su bandeja (bandeja_regalos()).
+create or replace function public.my_guestbook()
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  result jsonb;
+begin
+  if auth.uid() is null then
+    return '[]'::jsonb;
+  end if;
+  select coalesce(jsonb_agg(entry order by entry_day desc, entry_at desc),
+                  '[]'::jsonb)
+    into result
+  from (
+    select jsonb_build_object(
+             'visitor_id', g.visitor_id,
+             'nickname', coalesce(p.nickname, 'Jugador'),
+             'kind', g.kind,
+             'item', g.item,
+             'day', g.day
+           ) as entry,
+           g.day as entry_day,
+           g.created_at as entry_at
+    from (
+      select visitor_id, 'pegatina'::text as kind, sticker_id as item,
+             day, created_at
+        from public.stickers where host_id = auth.uid()
+      union all
+      select visitor_id, 'regalo', gift_id, day, created_at
+        from public.gifts where host_id = auth.uid()
+      union all
+      select visitor_id,
+             case when kind = 'regar_huerto' then 'regar' else kind end,
+             null, day, created_at
+        from public.useful_visits where host_id = auth.uid()
+      union all
+      select visitor_id, 'caricia', null, day, created_at
+        from public.caresses where host_id = auth.uid()
+    ) g
+    left join public.profiles p on p.id = g.visitor_id
+    where g.day >= public.social_today() - 6
+      and not exists (select 1 from public.blocks b
+                      where b.blocker_id = auth.uid()
+                        and b.blocked_id = g.visitor_id)
+    order by g.day desc, g.created_at desc
+    limit 30
+  ) recent;
+  return result;
+end;
+$$;
+
+revoke all on function public.enviar_regalo(uuid, text, text, integer, text, boolean) from public;
+revoke all on function public.aceptar_regalo(bigint)          from public;
+revoke all on function public.bandeja_regalos()               from public;
+revoke all on function public.ayudar_en_visita(uuid, text)    from public;
+grant execute on function public.enviar_regalo(uuid, text, text, integer, text, boolean) to authenticated;
+grant execute on function public.aceptar_regalo(bigint)       to authenticated;
+grant execute on function public.bandeja_regalos()            to authenticated;
+grant execute on function public.ayudar_en_visita(uuid, text) to authenticated;
+
 -- ── Pendiente de probar contra un proyecto Supabase real ────────────────────
 -- Este archivo se revisó a mano, sin ejecutar contra Postgres. Antes de dar
 -- lo social por bueno hay que, en un proyecto de pruebas:
@@ -888,3 +1771,44 @@ grant execute on function public.find_by_code(text)         to authenticated;
 -- 5. RLS: intentar insertar/actualizar/borrar directamente en stickers,
 --    gifts, useful_visits, blocks y reports desde el cliente debe fallar, y
 --    leer filas ajenas debe devolver vacío.
+-- 6. B1.1 regalos con dos cuentas reales: enviar decoración/semilla/comida
+--    desde inventario (descuenta 1 en la partida guardada del remitente) y
+--    comprando para regalar (cobra el precio de catálogo; plato cocinado y
+--    decoración inicial de precio 0 rechazada siempre, también desde inventario), frase o item
+--    fuera de lista rechazados, cantidad distinta de 1 rechazada, y sin
+--    inventario o sin monedas no se crea fila en la bandeja.
+-- 7. Topes B1.1: segundo regalo al mismo amigo el mismo día = ya-hoy,
+--    cuarto regalo del día = tope-dia, y que el cambio de día
+--    Europe/Madrid los reinicia. Carrera: dos envíos simultáneos con un
+--    solo objeto en el inventario (o monedas para un solo regalo) dejan
+--    pasar uno y el otro recibe sin-inventario/sin-monedas o ya-hoy, sin
+--    cantidades negativas ni monedas en negativo.
+-- 8. Bandeja y aceptación: bandeja_regalos solo lista los pendientes
+--    propios con apodo del remitente y sin correos; aceptar suma 1 al
+--    inventario correcto (home.inventory en decoración,
+--    inventory.seeds en semilla, food/sweet/specials/dishes en comida),
+--    aceptar dos veces (también en paralelo desde dos dispositivos) suma
+--    una sola y la segunda devuelve ya-aceptado, y aceptar el regalo de
+--    otra persona devuelve no-encontrado.
+-- 9. Bloqueo B1.1 en ambos sentidos: con bloqueo no se puede enviar
+--    regalo ni ayudar (no-disponible, sin revelar el bloqueo), un regalo
+--    enviado antes de bloquear desaparece de la bandeja y no se puede
+--    aceptar hasta desbloquear, y lo mismo con perfil privado.
+-- 10. Ayudas con dos cuentas: cada acción (regar_huerto, snack,
+--     ordenar_rincon, jugar) aplica su efecto acotado en la partida del
+--     anfitrión (bancales con wateredUntil ≈ ahora+2 h sin estirarse con
+--     un segundo visitante, estadísticas sin pasar de 100), segunda ayuda
+--     al mismo anfitrión el mismo día = ya-hoy aunque sea otra acción o
+--     venga de useful_visit de un cliente viejo (y al revés), y la
+--     recompensa de 8 monedas llega solo en las 3 primeras ayudas del día
+--     sumada una sola vez en la partida del visitante.
+-- 11. Versiones y conflicto: tras enviar/aceptar/ayudar con recompensa,
+--     adoptar {partida, version_partida} permite seguir guardando sin
+--     conflicto; y comprobar qué hace el cliente del anfitrión cuando una
+--     ayuda sube su version con progreso local sin sincronizar (debe
+--     recargar sin perder la partida entera).
+-- 12. RLS B1.1: insertar/actualizar/borrar directamente en
+--     bandeja_de_regalos desde el cliente debe fallar, leer la bandeja
+--     ajena (también la de regalos enviados por mí) debe devolver vacío,
+--     y las funciones internas (catálogo, rutas, mensajes) no deben ser
+--     ejecutables por anon ni authenticated.

@@ -165,7 +165,7 @@ function casaActual(partida) {
   const quitar = obj => {
     if (!obj || typeof obj !== 'object') return;
     for (const k of Object.keys(obj)) {
-      if (/ambient|preset|guardad/i.test(k) || /(at|time|fecha|updated|created)$/i.test(k)) delete obj[k];
+      if (/ambient|preset|guardad/i.test(k) || /(at|time|fecha|updated|created)$/i.test(k) || k === 'uid' || k === 'nextUid') delete obj[k]; // B1.1: los uids de instancia cambian al cargar
       else quitar(obj[k]);
     }
   };

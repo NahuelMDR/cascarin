@@ -68,6 +68,27 @@ Diseño propio de Cascarín, ordenado por impacto en diversión y retención:
     es público. Antes de desplegar lo social: moderación de nombres,
     bloquear/denunciar y antispam desde el día 1.
 
+## B1.1. Inventario, colocación libre, PNG y regalos/ayudas — integrado (21-12-2026)
+
+Pedido de Nahuel tras probar B1: al comprar un objeto para la casa va a
+un inventario y puede ponerlo donde quiera; los emojis como imágenes se
+sustituyen por PNG originales; en lo social, poder regalar algo para
+decorar, regar el huerto ajeno, etc.
+
+- Inventario con cantidades + colocación libre (arrastrar o
+  tocar-soltar, frente/atrás, espejo, tamaños, retirar, tope y límites
+  para que nada se salga); fondo por huecos; temas a inventario +
+  «Colocar el conjunto»; ambientes completos sin duplicar ni perder.
+- PNG en las 20 piezas libres y los 6 accesorios, con reserva a emoji.
+- Regalos de verdad (decoración/semilla/comida, frase cerrada, bandeja
+  y aceptar, topes 3/día y 1 por amigo, comprar para regalar) y 4
+  ayudas de visita con recompensa solo en las 3 primeras del día.
+- Integración final hecha: arte PNG, RPC del servidor reconciliadas
+  con el cliente (sincronizar antes, adoptar partida/versión después,
+  sin doble cobro ni doble suma) y QA con estrés del invariante y
+  flujo remoto contra un Supabase falso. Pendiente solo la
+  verificación en móvil real y con dos cuentas antes de publicar.
+
 ## Transversal inmediato (antes o junto a B1)
 
 Ganancias baratas que atacan la retención sin contenido nuevo; pueden ir en

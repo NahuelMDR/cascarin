@@ -21,11 +21,105 @@
     if(s.diary.some(e=>e.kind===kind&&dayKey(e.at)===today))return false;
     diary(s,text,now,kind);return true;
   }
-  // --- B1: rincón-casa, carcasa y social mínimo ---
+  // --- B1/B1.1: rincón-casa, carcasa y social ---
+  // Modelo B1.1: el fondo (pared/suelo/ventana) sigue por huecos en
+  // home.slots; el resto es colocación libre. home.inventory guarda las
+  // unidades sin colocar (también las de fondo poseídas: el hueco solo
+  // elige cuál se ve) y home.placed las instancias puestas en la
+  // habitación. Invariante: inventario + colocadas = total poseído de
+  // cada pieza; solo compra, venta y regalo cambian ese total.
   const decorItem=id=>D.DECOR.find(d=>d.id===id)||null;
+  const BACKGROUND_SLOTS=['pared','suelo','ventana'];
+  const FREE_SLOTS=['mueble','luz','planta','cuadro','alfombra'];
+  const MAX_PLACED=24;
+  // Mitad del ancho/alto que ocupa cada tamaño, en % de la habitación:
+  // con esto el centro se limita (clamp) y nada se sale a ningún ancho.
+  // Debe coincidir con los anchos de css/casa.css (.placed-item): la
+  // alfombra es más ancha y baja que el resto, así que lleva su propio
+  // margen; sin él se saldría por los lados al arrastrarla a un borde.
+  const PLACED_SIZES={pequeno:{halfX:8,halfY:9},mediano:{halfX:12,halfY:13},grande:{halfX:17,halfY:17}};
+  const RUG_SIZES={pequeno:{halfX:15,halfY:8},mediano:{halfX:22,halfY:11},grande:{halfX:29,halfY:14}};
+  const PRESET_POS={alfombra:{x:50,y:83,size:'grande'},cuadro:{x:84,y:24,size:'mediano'},
+    luz:{x:50,y:15,size:'mediano'},planta:{x:14,y:74,size:'mediano'},mueble:{x:84,y:76,size:'grande'}};
   const initialDecor=slot=>D.DECOR.find(d=>d.slot===slot&&d.price===0);
-  const initialSlots=()=>Object.fromEntries(D.HOME_SLOTS.map(h=>[h.id,initialDecor(h.id).id]));
-  const initialOwned=()=>D.HOME_SLOTS.map(h=>initialDecor(h.id).id);
+  const initialSlots=()=>Object.fromEntries(BACKGROUND_SLOTS.map(slot=>[slot,initialDecor(slot).id]));
+  const initialInventory=()=>Object.fromEntries(BACKGROUND_SLOTS.map(slot=>[initialDecor(slot).id,1]));
+  const isBackgroundDecor=id=>{const d=decorItem(id);return !!d&&BACKGROUND_SLOTS.includes(d.slot)};
+  const isFreeDecor=id=>{const d=decorItem(id);return !!d&&FREE_SLOTS.includes(d.slot)};
+  function clampPlaced(x,y,size,slot){
+    const m=(slot==='alfombra'?RUG_SIZES:PLACED_SIZES)[size]||PLACED_SIZES.mediano;
+    const num=(v,fallback)=>Number.isFinite(+v)?+v:fallback;
+    return{x:Math.round(Math.max(m.halfX,Math.min(100-m.halfX,num(x,50)))*10)/10,
+      y:Math.round(Math.max(m.halfY,Math.min(100-m.halfY,num(y,50)))*10)/10};
+  }
+  function presetPlaced(decorId,uid,z){
+    const d=decorItem(decorId);const preset=PRESET_POS[d.slot];
+    const pos=clampPlaced(preset.x,preset.y,preset.size,d.slot);
+    return{uid,decorId,x:pos.x,y:pos.y,z,flip:false,size:preset.size};
+  }
+  const initialPlaced=()=>['alfombra','cuadro','luz','planta','mueble']
+    .map((slot,i)=>presetPlaced(initialDecor(slot).id,'obj-'+(i+1),i+1));
+  const inventoryCount=(s,id)=>(s.home&&s.home.inventory&&s.home.inventory[id])||0;
+  const placedCount=(s,id)=>((s.home&&s.home.placed)||[]).filter(o=>o.decorId===id).length;
+  const ownedCount=(s,id)=>inventoryCount(s,id)+placedCount(s,id);
+  // Inventario de decoración saneado: ids válidos y cantidades enteras
+  // entre 1 y 999 (el mismo tope que acepta el servidor al aceptar un
+  // regalo; comprar también se detiene ahí para no perder unidades al
+  // recargar). Lo que no vale, fuera; ninguna cantidad rara rompe nada.
+  function cleanDecorInventory(src){
+    const inventory={};
+    if(!src||typeof src!=='object'||Array.isArray(src))return inventory;
+    for(const[id,qty]of Object.entries(src)){
+      const n=Math.floor(qty);
+      if(decorItem(id)&&Number.isFinite(n)&&n>0)inventory[id]=Math.min(999,n);
+    }
+    return inventory;
+  }
+  // Vista de una casa ajena o antigua para pintar: fondo + colocadas +
+  // inventario (para que la foto pública lleve el rincón tal cual).
+  // Acepta el formato B1 (8 huecos, sin placed ni inventory: las piezas
+  // libres de los huecos se pintan en su posición preset) y el B1.1;
+  // nunca inventa piezas.
+  function homeView(home){
+    const src=isObj(home)?home:{};
+    const slotsIn=isObj(src.slots)?src.slots:src;
+    const slots=Object.fromEntries(BACKGROUND_SLOTS.map(slot=>{
+      const item=decorItem(slotsIn[slot]);
+      return[slot,item&&item.slot===slot?item.id:initialDecor(slot).id];
+    }));
+    let placed=[];
+    if(Array.isArray(src.placed)){
+      placed=src.placed.filter(o=>isObj(o)&&isFreeDecor(o.decorId)).slice(0,MAX_PLACED)
+        .map((o,i)=>{const size=PLACED_SIZES[o.size]?o.size:'mediano';
+          const pos=clampPlaced(o.x,o.y,size,decorItem(o.decorId).slot);
+          return{uid:typeof o.uid==='string'&&o.uid?o.uid:'obj-vista-'+(i+1),decorId:o.decorId,
+            x:pos.x,y:pos.y,z:Number.isFinite(+o.z)?+o.z:i+1,flip:!!o.flip,size}});
+    }else{
+      placed=FREE_SLOTS.map(slot=>decorItem(slotsIn[slot]))
+        .filter(item=>item&&FREE_SLOTS.includes(item.slot))
+        .map((item,i)=>presetPlaced(item.id,'obj-vista-'+(i+1),i+1));
+    }
+    placed.sort((a,b)=>a.z-b.z);
+    return{slots,placed,inventory:cleanDecorInventory(src.inventory)};
+  }
+  // Sanea una lista de colocadas: ids válidos, posiciones dentro de la
+  // habitación, uids únicos, z reordenado 1..n y tope de MAX_PLACED
+  // (lo que sobra vuelve como excedente para el inventario, sin perderlo).
+  function cleanPlaced(list){
+    const seen=new Set();const placed=[];const overflow={};
+    const items=(Array.isArray(list)?list:[]).filter(o=>isObj(o)&&isFreeDecor(o.decorId))
+      .slice().sort((a,b)=>(+a.z||0)-(+b.z||0));
+    for(const o of items){
+      if(placed.length>=MAX_PLACED){overflow[o.decorId]=(overflow[o.decorId]||0)+1;continue}
+      const size=PLACED_SIZES[o.size]?o.size:'mediano';
+      const pos=clampPlaced(o.x,o.y,size,decorItem(o.decorId).slot);
+      let uid=typeof o.uid==='string'&&o.uid?o.uid:'';
+      if(!uid||seen.has(uid)){let n=placed.length+1;uid='obj-'+n;while(seen.has(uid))uid='obj-'+(++n)}
+      seen.add(uid);
+      placed.push({uid,decorId:o.decorId,x:pos.x,y:pos.y,z:placed.length+1,flip:!!o.flip,size});
+    }
+    return{placed,overflow};
+  }
   const freeShellStickers=()=>D.SHELL_STICKERS.filter(x=>x.price===0).map(x=>x.id);
   // Alfabeto sin caracteres confusos (sin I, O, 0 ni 1).
   const FRIEND_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -41,10 +135,10 @@
     return m?'CAS-'+m[1]:null;
   }
   const isValidFriendCode=code=>normalizeFriendCode(code)===code;
-  function freshSent(date){return{date:date||'',stickers:{},gifts:{},useful:{},caresses:{},giftCount:0,usefulRewarded:0}}
-  function freshHome(){return{slots:initialSlots(),owned:initialOwned(),ambients:[null,null,null],activeAmbient:null}}
+  function freshSent(date){return{date:date||'',stickers:{},gifts:{},useful:{},caresses:{},giftCount:0,usefulRewarded:0,realGifts:{},realGiftCount:0}}
+  function freshHome(){return{slots:initialSlots(),inventory:initialInventory(),placed:initialPlaced(),ambients:[null,null,null],activeAmbient:null,nextUid:6}}
   function freshShell(){return{visible:true,color:'menta',pattern:'liso',sticker:null,ownedPatterns:['liso'],ownedStickers:freeShellStickers()}}
-  function freshSocial(){return{friendCode:generateFriendCode(),favorites:[],blocked:[],reported:[],guestbook:[],sent:freshSent('')}}
+  function freshSocial(){return{friendCode:generateFriendCode(),favorites:[],blocked:[],reported:[],guestbook:[],sent:freshSent(''),inbox:[],acceptedGiftIds:[],lastDemoGiftDay:'',nextGiftSeq:1}}
   function newWish(s,now,force){
     if(!force && s.wish && s.wish.cooldownUntil>now)return;
     const pool=D.WISHES.filter(w=>!s.wish||w.tag!==s.wish.tag);
@@ -98,44 +192,208 @@
   const isObj=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
   const idList=v=>Array.isArray(v)?[...new Set(v.filter(x=>typeof x==='string'&&x))]:[];
   function normalize(s,now=Date.now()){
-    if(!s||s.schema!==1||!s.pet)return createState('Pipo','menta',now);
-    const base=createState(s.pet.name,s.pet.color,s.createdAt||now);
-    const out={...base,...s,pet:{...base.pet,...s.pet,stats:{...base.pet.stats,...(s.pet.stats||{})}},
-      inventory:{...base.inventory,...(s.inventory||{})},profile:{...base.profile,...(s.profile||{})},
+    if(!isObj(s)||s.schema!==1||!isObj(s.pet))return createState('Pipo','menta',now);
+    const base=createState(typeof s.pet.name==='string'?s.pet.name:'Pipo',
+      D.COLORS.some(c=>c.id===s.pet.color)?s.pet.color:'menta',
+      Number.isFinite(+s.createdAt)&&+s.createdAt>0?+s.createdAt:now);
+    const out={...base,...s,pet:{...base.pet,...s.pet,
+        stats:{...base.pet.stats,...(isObj(s.pet.stats)?s.pet.stats:{})}},
+      inventory:{...base.inventory,...(isObj(s.inventory)?s.inventory:{})},
+      profile:{...base.profile,...(isObj(s.profile)?s.profile:{})},
       missions:{...base.missions,...(isObj(s.missions)?s.missions:{})},
       shop:{...base.shop,...(isObj(s.shop)?s.shop:{})},
-      skills:Object.fromEntries(Object.keys(D.SKILLS).map(k=>[k,{...base.skills[k],...((isObj(s.skills)&&s.skills[k])||{})}]))};
-    if(!Array.isArray(out.diary))out.diary=[];
-    if(!isObj(out.counters))out.counters={};
-    if(!Array.isArray(out.achievements))out.achievements=[];
-    if(!Array.isArray(out.collection))out.collection=base.collection;
-    if(!Array.isArray(out.missions.list))out.missions.list=[];
-    if(!isObj(out.shop.stock))out.shop.stock={};
+      skills:Object.fromEntries(Object.keys(D.SKILLS).map(k=>[k,
+        {...base.skills[k],...((isObj(s.skills)&&isObj(s.skills[k]))?s.skills[k]:{})}]))};
+    // Saneado general: ids inválidos fuera y cantidades raras (negativas,
+    // textos, NaN, enormes) a enteros dentro de rango. Una partida
+    // manipulada o de una versión vieja nunca debe romper la interfaz ni
+    // inventar objetos: lo que no se reconoce, simplemente no está.
+    const num=(v,def)=>Number.isFinite(+v)?+v:(def||0);
+    const qty=(v,max)=>Math.max(0,Math.min(max||999,Math.floor(num(v))||0));
+    const cleanBag=(src,validIds)=>Object.fromEntries(
+      Object.entries(isObj(src)?src:{})
+        .filter(([id])=>validIds.includes(id))
+        .map(([id,n])=>[id,qty(n)]).filter(([,n])=>n>0));
+    out.schema=1;
+    out.createdAt=base.createdAt;
+    out.lastSeen=Number.isFinite(+s.lastSeen)&&+s.lastSeen>0?+s.lastSeen:now;
+    out.coins=qty(s.coins,9999999);
+    out.pet.name=(typeof s.pet.name==='string'&&s.pet.name.trim()
+      ?s.pet.name.trim():'Pipo').slice(0,18);
+    out.pet.color=base.pet.color;
+    out.pet.hatched=!!s.pet.hatched;
+    out.pet.xp=qty(s.pet.xp,9999999);
+    out.pet.level=levelFromXp(out.pet.xp);
+    out.pet.stage=stageFromXp(out.pet.xp).id;
+    out.pet.variant=D.VARIANTS[s.pet.variant]?s.pet.variant:'clasica';
+    for(const k of Object.keys(base.pet.stats))
+      out.pet.stats[k]=clamp(num(out.pet.stats[k],base.pet.stats[k]));
+    out.pet.sleeping=!!s.pet.sleeping;
+    out.pet.sick=!!s.pet.sick;
+    out.pet.poops=qty(s.pet.poops,4);
+    out.inventory={
+      food:qty(out.inventory.food),sweet:qty(out.inventory.sweet),
+      medicine:qty(out.inventory.medicine),fertilizer:qty(out.inventory.fertilizer),
+      seeds:cleanBag(out.inventory.seeds,Object.keys(D.CROPS)),
+      ingredients:cleanBag(out.inventory.ingredients,Object.keys(D.CROPS)),
+      dishes:cleanBag(out.inventory.dishes,D.RECIPES.map(r=>r.id)),
+      specials:cleanBag(out.inventory.specials,D.SPECIALS.map(r=>r.id)),
+      accessories:idList(out.inventory.accessories)
+        .filter(id=>D.ACCESSORIES.some(a=>a.id===id))};
+    out.pet.accessory=out.inventory.accessories.includes(s.pet.accessory)
+      ?s.pet.accessory:null;
+    const gardenIn=Array.isArray(s.garden)?s.garden:[];
+    out.garden=Array.from({length:6},(_,i)=>{
+      const plot=isObj(gardenIn[i])?gardenIn[i]:{};
+      return{unlocked:i<4?true:!!plot.unlocked,
+        crop:D.CROPS[plot.crop]?plot.crop:null,
+        plantedAt:Math.max(0,num(plot.plantedAt)),
+        readyAt:Math.max(0,num(plot.readyAt)),
+        wateredUntil:Math.max(0,num(plot.wateredUntil)),
+        announced:!!plot.announced};
+    });
+    out.counters=Object.fromEntries(Object.entries(isObj(s.counters)?s.counters:{})
+      .map(([k,v])=>[k,qty(v,9999999)]));
+    out.achievements=idList(s.achievements)
+      .filter(id=>D.ACHIEVEMENTS.some(a=>a.id===id));
+    out.collection=Array.isArray(s.collection)&&s.collection.length
+      ?idList(s.collection):base.collection;
+    out.traits=Object.fromEntries(D.TRAITS
+      .filter(tr=>isObj(s.traits)&&s.traits[tr.id]).map(tr=>[tr.id,true]));
+    out.records={stars:qty(isObj(s.records)?s.records.stars:0,999999),
+      snake:qty(isObj(s.records)?s.records.snake:0,999999)};
+    out.recipesSeen=Array.isArray(s.recipesSeen)
+      ?idList(s.recipesSeen).filter(id=>D.RECIPES.some(r=>r.id===id))
+      :base.recipesSeen;
+    out.favorite=isObj(s.favorite)&&
+      (D.BASICS[s.favorite.id]||D.RECIPES.some(r=>r.id===s.favorite.id)||
+       D.SPECIALS.some(r=>r.id===s.favorite.id))
+      ?{id:s.favorite.id,discovered:!!s.favorite.discovered}:base.favorite;
+    out.bonus=isObj(s.bonus)&&
+      ['salud','energia','alegria','experiencia'].includes(s.bonus.type)&&
+      Number.isFinite(+s.bonus.until)
+      ?{type:s.bonus.type,until:+s.bonus.until}:null;
+    out.wish=isObj(s.wish)?{tag:typeof s.wish.tag==='string'?s.wish.tag:null,
+      text:typeof s.wish.text==='string'?s.wish.text:'',
+      expiresAt:Math.max(0,num(s.wish.expiresAt)),
+      cooldownUntil:Math.max(0,num(s.wish.cooldownUntil))}:null;
+    out.profile={nickname:typeof out.profile.nickname==='string'
+        ?out.profile.nickname.slice(0,24):'',
+      isPublic:!!out.profile.isPublic};
+    out.visitsGiven=isObj(s.visitsGiven)?s.visitsGiven:{};
+    out.diary=(Array.isArray(s.diary)?s.diary:[])
+      .filter(d=>isObj(d)&&typeof d.text==='string'&&Number.isFinite(+d.at))
+      .map(d=>{const e={at:+d.at,text:d.text};
+        if(typeof d.kind==='string')e.kind=d.kind;return e}).slice(0,60);
+    out.missions={date:typeof out.missions.date==='string'?out.missions.date:'',
+      list:(Array.isArray(out.missions.list)?out.missions.list:[])
+        .filter(m=>isObj(m)&&typeof m.name==='string'&&typeof m.tag==='string')
+        .map(m=>({id:typeof m.id==='string'?m.id:m.tag,tag:m.tag,name:m.name,
+          target:Math.max(1,qty(m.target,99)||1),
+          reward:qty(m.reward,9999),
+          progress:Math.min(Math.max(1,qty(m.target,99)||1),qty(m.progress,99)),
+          claimed:!!m.claimed})).slice(0,3)};
+    out.shop={date:typeof out.shop.date==='string'?out.shop.date:'',
+      special:D.SPECIALS.some(x=>x.id===out.shop.special)
+        ?out.shop.special:D.SPECIALS[0].id,
+      offer:typeof out.shop.offer==='string'?out.shop.offer:null,
+      specialStock:qty(out.shop.specialStock,99),
+      stock:Object.fromEntries(Object.entries(isObj(out.shop.stock)?out.shop.stock:{})
+        .filter(([k])=>k==='fertilizer'||/^(seed|ing):[a-z]+$/.test(k)&&
+          D.CROPS[k.split(':')[1]])
+        .map(([k,v])=>[k,qty(v,99)]))};
+    for(const k of Object.keys(D.SKILLS)){
+      out.skills[k]={xp:qty(out.skills[k].xp,9999999),
+        today:qty(out.skills[k].today,30),
+        date:typeof out.skills[k].date==='string'?out.skills[k].date:''};
+    }
     // Migración: partidas anteriores a la eclosión por toques no traen
     // hatchTaps. Si ya nació, se marca completo; si no, empieza en 0 y el
     // progreso parcial guardado se conserva tal cual al recargar.
     out.pet.hatchTaps=out.pet.hatched?HATCH_TAPS
       :Math.max(0,Math.min(HATCH_TAPS-1,Math.floor(out.pet.hatchTaps)||0));
-    // Migración B1: partidas sin casa/carcasa/social ganan los valores
-    // iniciales sin perder nada; los ids que ya no existen (o no son de ese
-    // hueco) vuelven a la pieza inicial de su hueco.
+    // Migración B1.1: el fondo sigue por huecos y el resto pasa a
+    // inventario + colocación libre, sin perder ni duplicar piezas.
+    // - Formato nuevo: se sanea tal cual (ids inválidos fuera, posiciones
+    //   dentro de la habitación, excedente del tope al inventario).
+    // - Formato B1 (owned + 8 huecos): lo puesto en mueble/luz/planta/
+    //   cuadro/alfombra se convierte en instancias en posición preset y
+    //   lo poseído sin poner va al inventario con cantidad 1.
+    // - Sin casa (anterior a B1): rincón inicial completo.
     const homeIn=isObj(s.home)?s.home:{};
     const slotsIn=isObj(homeIn.slots)?homeIn.slots:{};
-    const cleanSlots=src=>Object.fromEntries(D.HOME_SLOTS.map(h=>{
-      const item=decorItem(src[h.id]);
-      return[h.id,item&&item.slot===h.id?item.id:initialDecor(h.id).id];
+    const cleanBackground=src=>Object.fromEntries(BACKGROUND_SLOTS.map(slot=>{
+      const item=decorItem(src[slot]);
+      return[slot,item&&item.slot===slot?item.id:initialDecor(slot).id];
     }));
-    const owned=idList(homeIn.owned).filter(id=>decorItem(id));
-    for(const id of initialOwned())if(!owned.includes(id))owned.push(id);
-    const slots=cleanSlots(slotsIn);
-    for(const id of Object.values(slots))if(!owned.includes(id))owned.push(id);
-    const ambients=[0,1,2].map(i=>{
+    const cleanAmbientPlaced=list=>cleanPlaced(list).placed;
+    const cleanAmbients=()=> [0,1,2].map(i=>{
       const a=Array.isArray(homeIn.ambients)?homeIn.ambients[i]:null;
-      if(!isObj(a)||!isObj(a.slots))return null;
-      return{name:typeof a.name==='string'&&a.name?a.name:'Ambiente '+(i+1),slots:cleanSlots(a.slots)};
+      if(!isObj(a))return null;
+      const name=typeof a.name==='string'&&a.name?a.name:'Ambiente '+(i+1);
+      if(Array.isArray(a.placed))
+        return{name,slots:cleanBackground(isObj(a.slots)?a.slots:{}),placed:cleanAmbientPlaced(a.placed)};
+      if(isObj(a.slots)){
+        const placed=FREE_SLOTS.map(slot=>decorItem(a.slots[slot]))
+          .filter(item=>item&&FREE_SLOTS.includes(item.slot))
+          .map((item,j)=>presetPlaced(item.id,'obj-'+(j+1),j+1));
+        return{name,slots:cleanBackground(a.slots),placed};
+      }
+      return null;
     });
-    out.home={slots,owned,ambients,
-      activeAmbient:Number.isInteger(homeIn.activeAmbient)&&ambients[homeIn.activeAmbient]?homeIn.activeAmbient:null};
+    let home;
+    if(isObj(homeIn.inventory)||Array.isArray(homeIn.placed)){
+      const inventory=cleanDecorInventory(homeIn.inventory);
+      const cleaned=cleanPlaced(homeIn.placed);
+      for(const[id,n]of Object.entries(cleaned.overflow))
+        inventory[id]=Math.min(999,(inventory[id]||0)+n);
+      const slots=cleanBackground(slotsIn);
+      // Un fondo puesto que no se posee vuelve a la pieza inicial (no se
+      // inventan unidades); las iniciales siempre están disponibles.
+      for(const slot of BACKGROUND_SLOTS){
+        const initialId=initialDecor(slot).id;
+        if(!inventory[initialId])inventory[initialId]=1;
+        if(!inventory[slots[slot]])slots[slot]=initialId;
+      }
+      for(const slot of FREE_SLOTS){
+        const initialId=initialDecor(slot).id;
+        if(!inventory[initialId]&&!cleaned.placed.some(o=>o.decorId===initialId))
+          inventory[initialId]=1;
+      }
+      const ambients=cleanAmbients();
+      const maxUid=cleaned.placed.reduce((max,o)=>{
+        const m=/^obj-(\d+)$/.exec(o.uid);return m?Math.max(max,+m[1]):max},0);
+      home={slots,inventory,placed:cleaned.placed,ambients,
+        activeAmbient:Number.isInteger(homeIn.activeAmbient)&&ambients[homeIn.activeAmbient]?homeIn.activeAmbient:null,
+        nextUid:Math.max(maxUid+1,Math.floor(homeIn.nextUid)||0,1)};
+    }else if(Array.isArray(homeIn.owned)||Object.keys(slotsIn).length){
+      const owned=idList(homeIn.owned).filter(id=>decorItem(id));
+      const slots8=Object.fromEntries(D.HOME_SLOTS.map(h=>{
+        const item=decorItem(slotsIn[h.id]);
+        return[h.id,item&&item.slot===h.id?item.id:initialDecor(h.id).id];
+      }));
+      const inventory={};const placed=[];
+      for(const slot of BACKGROUND_SLOTS){
+        inventory[initialDecor(slot).id]=1;
+        for(const id of owned)if(isBackgroundDecor(id)&&decorItem(id).slot===slot)inventory[id]=1;
+        inventory[slots8[slot]]=1; // lo puesto en el fondo se posee
+      }
+      FREE_SLOTS.forEach(slot=>{
+        const placedId=slots8[slot];
+        placed.push(presetPlaced(placedId,'obj-'+(placed.length+1),placed.length+1));
+        for(const id of owned)
+          if(isFreeDecor(id)&&decorItem(id).slot===slot&&id!==placedId)inventory[id]=1;
+        const initialId=initialDecor(slot).id;
+        if(initialId!==placedId&&!inventory[initialId])inventory[initialId]=1;
+      });
+      const ambients=cleanAmbients();
+      home={slots:cleanBackground(slots8),inventory,placed,ambients,
+        activeAmbient:Number.isInteger(homeIn.activeAmbient)&&ambients[homeIn.activeAmbient]?homeIn.activeAmbient:null,
+        nextUid:placed.length+1};
+    }else{
+      home=freshHome();
+    }
+    out.home=home;
     const shellIn=isObj(s.shell)?s.shell:{};
     const ownedPatterns=idList(shellIn.ownedPatterns).filter(id=>D.SHELL_PATTERNS.some(p=>p.id===id));
     if(!ownedPatterns.includes('liso'))ownedPatterns.unshift('liso');
@@ -157,14 +415,36 @@
         .map(r=>typeof r==='string'?{id:r,reason:'otro',date:''}
           :isObj(r)&&typeof r.id==='string'?{id:r.id,reason:['apodo','comportamiento','otro'].includes(r.reason)?r.reason:'otro',date:typeof r.date==='string'?r.date:''}:null)
         .filter(Boolean).slice(-60),
-      guestbook:(Array.isArray(socialIn.guestbook)?socialIn.guestbook:[]).filter(isObj).slice(0,30),
+      guestbook:(Array.isArray(socialIn.guestbook)?socialIn.guestbook:[])
+        .filter(e=>isObj(e)&&typeof e.nickname==='string'&&e.nickname&&
+          Number.isFinite(+e.at))
+        .map(e=>({at:+e.at,nickname:e.nickname.slice(0,24),
+          sticker:typeof e.sticker==='string'?e.sticker:null,
+          gesture:typeof e.gesture==='string'?e.gesture:'visit',
+          gift:typeof e.gift==='string'?e.gift:null,
+          kind:typeof e.kind==='string'?e.kind:null,
+          itemId:typeof e.itemId==='string'?e.itemId:null,
+          phraseId:typeof e.phraseId==='string'?e.phraseId:null})).slice(0,30),
       sent:{date:typeof sentIn.date==='string'?sentIn.date:'',
         stickers:isObj(sentIn.stickers)?sentIn.stickers:{},
         gifts:isObj(sentIn.gifts)?sentIn.gifts:{},
         useful:isObj(sentIn.useful)?sentIn.useful:{},
         caresses:isObj(sentIn.caresses)?sentIn.caresses:{},
         giftCount:Math.max(0,Math.floor(sentIn.giftCount)||0),
-        usefulRewarded:Math.max(0,Math.floor(sentIn.usefulRewarded)||0)}};
+        usefulRewarded:Math.max(0,Math.floor(sentIn.usefulRewarded)||0),
+        realGifts:isObj(sentIn.realGifts)?sentIn.realGifts:{},
+        realGiftCount:Math.max(0,Math.floor(sentIn.realGiftCount)||0)},
+      inbox:(Array.isArray(socialIn.inbox)?socialIn.inbox:[])
+        .filter(g=>isObj(g)&&typeof g.id==='string'&&validGiftItem(g.kind,g.itemId))
+        .map(g=>({id:g.id,fromId:typeof g.fromId==='string'?g.fromId:'',
+          fromName:typeof g.fromName==='string'&&g.fromName?g.fromName.slice(0,24):'Un vecino',
+          kind:g.kind,itemId:g.itemId,
+          phraseId:D.GIFT_PHRASES.some(f=>f.id===g.phraseId)?g.phraseId:D.GIFT_PHRASES[0].id,
+          at:Number.isFinite(+g.at)?+g.at:now}))
+        .slice(0,50),
+      acceptedGiftIds:idList(socialIn.acceptedGiftIds).slice(-100),
+      lastDemoGiftDay:typeof socialIn.lastDemoGiftDay==='string'?socialIn.lastDemoGiftDay:'',
+      nextGiftSeq:Math.max(1,Math.floor(socialIn.nextGiftSeq)||1)};
     ensureDaily(out,now);return out;
   }
   function addXp(s,amount,now,msgs){
@@ -331,7 +611,6 @@
   function buy(s,kind,id,now=Date.now()){
     const msgs=[];ensureDaily(s,now);const price=priceOf(s,kind,id);
     if(price===null)return{ok:false,msgs:['Eso no está en la tienda.']};
-    if(kind==='decor'&&s.home.owned.includes(id))return{ok:false,msgs:['Ya tienes esa decoración en tu rincón.']};
     if(kind==='shell-pattern'&&s.shell.ownedPatterns.includes(id))return{ok:false,msgs:['Ya tienes ese patrón de carcasa.']};
     if(kind==='shell-sticker'&&s.shell.ownedStickers.includes(id))return{ok:false,msgs:['Ya tienes esa pegatina de carcasa.']};
     if(kind==='accessory'&&s.inventory.accessories.includes(id))return{ok:false,msgs:['Ya lo tienes.']};
@@ -340,16 +619,25 @@
     if(kind==='special'&&s.shop.specialStock<1)return{ok:false,msgs:['El especial de hoy se ha agotado.']};
     if(stockKey&&(s.shop.stock[stockKey]||0)<1)return{ok:false,msgs:['Hoy se ha agotado. Mañana habrá stock nuevo.']};
     if(kind==='basic'&&id==='fertilizer'&&(s.shop.stock.fertilizer||0)<1)return{ok:false,msgs:['Hoy no queda abono.']};
+    if(kind==='decor'&&price===0)return{ok:false,msgs:['Esa pieza inicial ya viene con tu rincón. La tienes en tu inventario o puesta.']};
+    // Tope de 999 por objeto (el de normalize y el del servidor al
+    // aceptar regalos): comprar más perdería unidades al recargar.
+    const ownedNow=kind==='basic'?s.inventory[id]
+      :kind==='seed'?(s.inventory.seeds[id]||0)
+      :kind==='ingredient'?(s.inventory.ingredients[id]||0)
+      :kind==='special'?(s.inventory.specials[id]||0)
+      :kind==='decor'?ownedCount(s,id):0;
+    if(ownedNow>=999)return{ok:false,msgs:['Ya tienes 999 de eso. ¡Tu mochila no da para más!']};
     s.coins-=price;
     if(kind==='basic'){s.inventory[id]++;if(id==='fertilizer')s.shop.stock.fertilizer--}
     else if(kind==='accessory')s.inventory.accessories.push(id);
     else if(kind==='seed'){s.inventory.seeds[id]=(s.inventory.seeds[id]||0)+1;s.shop.stock[stockKey]--}
     else if(kind==='ingredient'){s.inventory.ingredients[id]=(s.inventory.ingredients[id]||0)+1;s.shop.stock[stockKey]--}
     else if(kind==='special'){s.inventory.specials[id]=(s.inventory.specials[id]||0)+1;s.shop.specialStock--}
-    else if(kind==='decor')s.home.owned.push(id);
+    else if(kind==='decor')s.home.inventory[id]=(s.home.inventory[id]||0)+1;
     else if(kind==='shell-pattern')s.shell.ownedPatterns.push(id);
     else if(kind==='shell-sticker')s.shell.ownedStickers.push(id);
-    s.counters.buys=(s.counters.buys||0)+1;msgs.push('Comprado por '+price+' monedas.');
+    s.counters.buys=(s.counters.buys||0)+1;msgs.push(kind==='decor'?'Comprado por '+price+' monedas. Ha ido a tu inventario de Casa.':'Comprado por '+price+' monedas.');
     progress(s,'buy',now,msgs);
     if(kind==='decor'){s.counters.decorBuys=(s.counters.decorBuys||0)+1;progress(s,'decor',now,msgs)}
     return{ok:true,msgs,price};
@@ -358,21 +646,31 @@
     const msgs=[];let value=0;const inv=s.inventory;
     const take=(obj,key,val)=>{if((obj[key]||0)<1)return false;obj[key]--;value=val;return true};
     let ok=false;
-    if(kind==='basic')ok=take(inv,id,D.BASICS[id].sell);
-    else if(kind==='seed')ok=take(inv.seeds,id,Math.max(1,Math.floor(D.CROPS[id].seedPrice/2)));
-    else if(kind==='ingredient')ok=take(inv.ingredients,id,D.CROPS[id].sell);
-    else if(kind==='dish')ok=take(inv.dishes,id,D.RECIPES.find(r=>r.id===id).sell);
-    else if(kind==='special')ok=take(inv.specials,id,D.SPECIALS.find(r=>r.id===id).sell);
+    const dish=D.RECIPES.find(r=>r.id===id),special=D.SPECIALS.find(r=>r.id===id);
+    if(kind==='basic'&&D.BASICS[id])ok=take(inv,id,D.BASICS[id].sell);
+    else if(kind==='seed'&&D.CROPS[id])ok=take(inv.seeds,id,Math.max(1,Math.floor(D.CROPS[id].seedPrice/2)));
+    else if(kind==='ingredient'&&D.CROPS[id])ok=take(inv.ingredients,id,D.CROPS[id].sell);
+    else if(kind==='dish'&&dish)ok=take(inv.dishes,id,dish.sell);
+    else if(kind==='special'&&special)ok=take(inv.specials,id,special.sell);
     else if(kind==='decor'){
-      const item=decorItem(id);const i=item?s.home.owned.indexOf(id):-1;
-      if(item&&item.price===0)msgs.push('La pieza inicial del rincón no se vende.');
-      else if(i>=0){
-        s.home.owned.splice(i,1);value=item.sell;ok=true;
-        // Si estaba puesta (en el rincón o en un ambiente guardado), vuelve
-        // la pieza inicial de su hueco en todos lados.
-        const fallback=initialDecor(item.slot).id;
-        if(s.home.slots[item.slot]===id)s.home.slots[item.slot]=fallback;
-        for(const a of s.home.ambients)if(a&&a.slots[item.slot]===id)a.slots[item.slot]=fallback;
+      // Solo se vende desde el inventario (lo puesto se retira antes) y
+      // siempre por debajo del precio de compra: sin bucle de monedas.
+      const item=decorItem(id);
+      if(!item)msgs.push('Esa decoración no existe.');
+      else if(item.price===0)msgs.push('La pieza inicial del rincón no se vende.');
+      else if((s.home.inventory[id]||0)<1)
+        msgs.push(placedCount(s,id)?'Está puesta en tu habitación: retírala al inventario para venderla.'
+          :'No tienes esa decoración en tu inventario.');
+      else{
+        s.home.inventory[id]--;if(!s.home.inventory[id])delete s.home.inventory[id];
+        value=item.sell;ok=true;
+        // Si era el fondo puesto y ya no queda ninguna, vuelve la inicial
+        // (también en los ambientes guardados que la usaran).
+        if(isBackgroundDecor(id)&&!s.home.inventory[id]){
+          const fallback=initialDecor(item.slot).id;
+          if(s.home.slots[item.slot]===id)s.home.slots[item.slot]=fallback;
+          for(const a of s.home.ambients)if(a&&a.slots[item.slot]===id)a.slots[item.slot]=fallback;
+        }
       }
     }
     else if(kind==='shell-pattern'){
@@ -389,14 +687,18 @@
     }
     else if(kind==='accessory'){
       const i=inv.accessories.indexOf(id);
-      if(i>=0&&s.pet.accessory!==id){inv.accessories.splice(i,1);value=D.ACCESSORIES.find(a=>a.id===id).sell;ok=true}
+      const acc=D.ACCESSORIES.find(a=>a.id===id);
+      if(i>=0&&acc&&s.pet.accessory!==id){inv.accessories.splice(i,1);value=acc.sell;ok=true}
       else if(s.pet.accessory===id)msgs.push('Quítaselo antes de venderlo.');
     }
     if(!ok)return{ok:false,msgs:msgs.length?msgs:['No tienes eso para vender.']};
     s.coins+=value;s.counters.sells=(s.counters.sells||0)+1;
     msgs.push('Vendido por '+value+' monedas.');checkAchievements(s,now,msgs);return{ok:true,msgs,value};
   }
-  function equip(s,id){s.pet.accessory=s.pet.accessory===id?null:id;
+  function equip(s,id){
+    if(s.pet.accessory!==id&&!s.inventory.accessories.includes(id))
+      return{ok:false,msgs:['Aún no tienes ese accesorio. Está en la Tienda.']};
+    s.pet.accessory=s.pet.accessory===id?null:id;
     return{ok:true,msgs:[s.pet.accessory?'¡Qué guapo!':'Accesorio guardado.']}}
   function plant(s,plot,crop,now=Date.now()){
     const msgs=[];const p=s.garden[plot];
@@ -500,25 +802,30 @@
     if(st.joy>78)return{face:'feliz',text:'¡Estoy feliz!'};
     return{face:'bien',text:'Estoy bien, gracias.'};
   }
-  // --- B1: rincón-casa ---
+  // --- B1.1: rincón-casa (fondo por huecos + colocación libre) ---
   function themeMissing(s,themeId){
     const theme=D.THEMES.find(t=>t.id===themeId);
     if(!theme)return[];
-    return D.HOME_SLOTS.map(h=>theme.slots[h.id]).filter(id=>!s.home.owned.includes(id));
+    return D.HOME_SLOTS.map(h=>theme.slots[h.id]).filter(id=>ownedCount(s,id)<1);
   }
-  // Lote del tema: 20% de descuento sobre las piezas que aún faltan.
+  // Lote del tema: 20% de descuento sobre las piezas que aún faltan
+  // (contando inventario + colocadas).
   function themePrice(s,themeId){
     const missing=themeMissing(s,themeId);
     if(!missing.length)return 0;
     return Math.round(missing.reduce((sum,id)=>sum+decorItem(id).price,0)*0.8);
   }
+  // Fondo (pared/suelo/ventana): el hueco elige qué pieza poseída se ve.
+  // No consume inventario: la unidad sigue contando como poseída.
   function applyDecor(s,slot,id,now=Date.now()){
     const msgs=[];ensureDaily(s,now);
     const item=decorItem(id);
-    if(!D.HOME_SLOTS.some(h=>h.id===slot)||!item||item.slot!==slot)
-      return{ok:false,msgs:['Esa decoración no va en ese hueco.']};
-    if(!s.home.owned.includes(id))
-      return{ok:false,msgs:['Aún no tienes esa decoración. Puedes comprarla en la tienda.']};
+    if(!BACKGROUND_SLOTS.includes(slot)||!item||item.slot!==slot)
+      return{ok:false,msgs:[item&&FREE_SLOTS.includes(item.slot)
+        ?'Esa pieza se pone donde quieras desde tu inventario de Casa.'
+        :'Esa decoración no va en ese hueco.']};
+    if(inventoryCount(s,id)<1)
+      return{ok:false,msgs:['Aún no tienes esa decoración. Puedes comprarla y quedará en tu inventario.']};
     if(s.home.slots[slot]===id)return{ok:true,changed:false,msgs:['Ya está puesto en tu rincón.']};
     s.home.slots[slot]=id;s.home.activeAmbient=null;
     msgs.push('¡Queda precioso! '+item.icon+' '+item.name);
@@ -526,56 +833,207 @@
     diaryOnceADay(s,'Decoró el rincón: '+item.name+'.',now,'decor');
     return{ok:true,changed:true,msgs};
   }
-  function applyTheme(s,themeId,now=Date.now()){
+  function nextPlacedUid(s){
+    let uid;
+    do{uid='obj-'+(s.home.nextUid++||1)}while(s.home.placed.some(o=>o.uid===uid));
+    return uid;
+  }
+  // Sitio libre razonable cerca de su posición preset, sin tapar a otros.
+  function freeSpot(s,decorId,size){
+    const preset=PRESET_POS[decorItem(decorId).slot];
+    const candidates=[{x:preset.x,y:preset.y}];
+    for(const y of[24,42,60,78])for(const x of[16,34,50,66,84])candidates.push({x,y});
+    const clamped=candidates.map(c=>clampPlaced(c.x,c.y,size,decorItem(decorId).slot))
+      .sort((a,b)=>Math.hypot(a.x-preset.x,a.y-preset.y)-Math.hypot(b.x-preset.x,b.y-preset.y));
+    const minDist=c=>s.home.placed.length
+      ?Math.min(...s.home.placed.map(o=>Math.hypot(o.x-c.x,o.y-c.y))):999;
+    const roomy=clamped.find(c=>minDist(c)>=19);
+    if(roomy)return roomy;
+    return clamped.slice().sort((a,b)=>minDist(b)-minDist(a))[0];
+  }
+  // Poner una unidad del inventario en la habitación (queda seleccionada
+  // en la interfaz). Nunca coloca sola al comprar: esto es explícito.
+  function placeDecor(s,decorId,now=Date.now(),pos){
+    const msgs=[];ensureDaily(s,now);
+    const item=decorItem(decorId);
+    if(!item||!FREE_SLOTS.includes(item.slot))
+      return{ok:false,msgs:['Esa pieza es del fondo: se elige en Pared, Suelo o Ventana.']};
+    if(inventoryCount(s,decorId)<1)
+      return{ok:false,msgs:['No tienes esa pieza en tu inventario.']};
+    if(s.home.placed.length>=MAX_PLACED)
+      return{ok:false,msgs:['Tu habitación ya tiene '+MAX_PLACED+' objetos puestos. Retira alguno al inventario para poner otro.']};
+    const size=pos&&PLACED_SIZES[pos.size]?pos.size:PRESET_POS[item.slot].size;
+    const spot=pos&&Number.isFinite(+pos.x)&&Number.isFinite(+pos.y)
+      ?clampPlaced(pos.x,pos.y,size,item.slot):freeSpot(s,decorId,size);
+    s.home.inventory[decorId]--;
+    if(!s.home.inventory[decorId])delete s.home.inventory[decorId];
+    renumberPlaced(s);
+    const placed={uid:nextPlacedUid(s),decorId,x:spot.x,y:spot.y,
+      z:s.home.placed.length+1,flip:!!(pos&&pos.flip),size};
+    s.home.placed.push(placed);s.home.activeAmbient=null;
+    msgs.push('Puesto: '+item.icon+' '+item.name+'. Arrástralo donde quieras.');
+    progress(s,'decor',now,msgs);
+    diaryOnceADay(s,'Decoró el rincón: '+item.name+'.',now,'decor');
+    return{ok:true,msgs,placed};
+  }
+  const findPlaced=(s,uid)=>s.home.placed.find(o=>o.uid===uid)||null;
+  function movePlaced(s,uid,x,y,now=Date.now()){
+    const placed=findPlaced(s,uid);
+    if(!placed)return{ok:false,msgs:['Ese objeto ya no está en la habitación.']};
+    const pos=clampPlaced(x,y,placed.size,decorItem(placed.decorId).slot);
+    placed.x=pos.x;placed.y=pos.y;s.home.activeAmbient=null;
+    return{ok:true,msgs:[],placed};
+  }
+  // z siempre 1..n sin huecos, conservando el orden de frente a atrás.
+  function renumberPlaced(s){
+    s.home.placed=s.home.placed.slice().sort((a,b)=>a.z-b.z);
+    s.home.placed.forEach((o,i)=>{o.z=i+1});
+  }
+  function removePlaced(s,uid,now=Date.now()){
+    const i=s.home.placed.findIndex(o=>o.uid===uid);
+    if(i<0)return{ok:false,msgs:['Ese objeto ya no está en la habitación.']};
+    const[placed]=s.home.placed.splice(i,1);
+    s.home.inventory[placed.decorId]=(s.home.inventory[placed.decorId]||0)+1;
+    s.home.activeAmbient=null;
+    renumberPlaced(s);
+    return{ok:true,msgs:['Guardado en tu inventario: '+decorItem(placed.decorId).name+'.'],placed};
+  }
+  function reorderPlaced(s,uid,toFront){
+    const ordered=s.home.placed.slice().sort((a,b)=>a.z-b.z);
+    const i=ordered.findIndex(o=>o.uid===uid);
+    if(i<0)return{ok:false,msgs:['Ese objeto ya no está en la habitación.']};
+    const[placed]=ordered.splice(i,1);
+    if(toFront)ordered.push(placed);else ordered.unshift(placed);
+    ordered.forEach((o,j)=>{o.z=j+1});
+    s.home.placed=ordered;s.home.activeAmbient=null;
+    return{ok:true,msgs:[toFront?'Traído al frente.':'Enviado atrás.'],placed};
+  }
+  const bringToFront=(s,uid)=>reorderPlaced(s,uid,true);
+  const sendToBack=(s,uid)=>reorderPlaced(s,uid,false);
+  function flipPlaced(s,uid){
+    const placed=findPlaced(s,uid);
+    if(!placed)return{ok:false,msgs:['Ese objeto ya no está en la habitación.']};
+    placed.flip=!placed.flip;s.home.activeAmbient=null;
+    return{ok:true,msgs:['Espejo: '+(placed.flip?'mirando al otro lado.':'como estaba.')],placed};
+  }
+  function resizePlaced(s,uid,size){
+    const placed=findPlaced(s,uid);
+    if(!placed)return{ok:false,msgs:['Ese objeto ya no está en la habitación.']};
+    if(!PLACED_SIZES[size])return{ok:false,msgs:['El tamaño es pequeño, mediano o grande.']};
+    placed.size=size;
+    const pos=clampPlaced(placed.x,placed.y,size,decorItem(placed.decorId).slot);
+    placed.x=pos.x;placed.y=pos.y;s.home.activeAmbient=null;
+    return{ok:true,msgs:['Tamaño: '+({pequeno:'pequeño',mediano:'mediano',grande:'grande'}[size])+'.'],placed};
+  }
+  // Comprar el lote: las piezas que faltan van al inventario (sin colocar
+  // nada). Después se ofrece «Colocar el conjunto» (placeTheme).
+  function buyTheme(s,themeId,now=Date.now()){
     const msgs=[];ensureDaily(s,now);
     const theme=D.THEMES.find(t=>t.id===themeId);
     if(!theme)return{ok:false,msgs:['Ese tema no existe.']};
     const missing=themeMissing(s,themeId);
     const price=themePrice(s,themeId);
+    if(!missing.length)
+      return{ok:true,changed:false,price:0,msgs:['Ya tienes todas las piezas del tema «'+theme.name+'». Puedes colocar el conjunto cuando quieras.']};
     if(s.coins<price)
       return{ok:false,msgs:['El lote del tema cuesta '+price+' monedas y aún no te llega. Sin prisa: ahorra poco a poco.']};
-    const alreadyApplied=D.HOME_SLOTS.every(h=>s.home.slots[h.id]===theme.slots[h.id]);
-    if(!missing.length&&alreadyApplied)
-      return{ok:true,changed:false,price:0,msgs:['Tu rincón ya luce el tema «'+theme.name+'».']};
-    if(price>0){s.coins-=price;msgs.push('Tema «'+theme.name+'» por '+price+' monedas (lote con descuento).')}
-    for(const id of missing)s.home.owned.push(id);
-    if(missing.length){
-      s.counters.decorBuys=(s.counters.decorBuys||0)+missing.length;
-      s.counters.buys=(s.counters.buys||0)+missing.length;
+    s.coins-=price;
+    for(const id of missing)s.home.inventory[id]=(s.home.inventory[id]||0)+1;
+    s.counters.decorBuys=(s.counters.decorBuys||0)+missing.length;
+    s.counters.buys=(s.counters.buys||0)+missing.length;
+    msgs.push('Tema «'+theme.name+'» por '+price+' monedas (lote con descuento). Las piezas están en tu inventario.');
+    progress(s,'decor',now,msgs);
+    diary(s,'Compró el lote del tema «'+theme.name+'».',now,'decor');
+    return{ok:true,changed:true,price,msgs};
+  }
+  // Colocar el conjunto: fondo + piezas libres en posiciones preset.
+  // Lo que hubiera puesto vuelve al inventario (nada se pierde); si falta
+  // alguna pieza se coloca lo que se puede y se avisa, sin inventar.
+  function placeTheme(s,themeId,now=Date.now(),opts){
+    const msgs=[];ensureDaily(s,now);
+    const theme=D.THEMES.find(t=>t.id===themeId);
+    if(!theme)return{ok:false,msgs:['Ese tema no existe.']};
+    const freeIds=FREE_SLOTS.map(slot=>theme.slots[slot]);
+    const already=BACKGROUND_SLOTS.every(slot=>s.home.slots[slot]===theme.slots[slot])
+      &&s.home.placed.length===freeIds.length
+      &&freeIds.every(id=>placedCount(s,id)===1);
+    if(already)return{ok:true,changed:false,msgs:['Tu rincón ya luce el tema «'+theme.name+'».']};
+    if(s.home.placed.length&&!(opts&&opts.confirmReplace))
+      return{ok:false,needsConfirm:true,msgs:['Colocar el conjunto retirará lo que tienes puesto a tu inventario. No perderás ningún objeto.']};
+    for(const o of s.home.placed)
+      s.home.inventory[o.decorId]=(s.home.inventory[o.decorId]||0)+1;
+    s.home.placed=[];
+    const missing=[];
+    for(const slot of BACKGROUND_SLOTS){
+      const id=theme.slots[slot];
+      if(inventoryCount(s,id)>=1)s.home.slots[slot]=id;else missing.push(id);
     }
-    for(const h of D.HOME_SLOTS)s.home.slots[h.id]=theme.slots[h.id];
+    for(const id of freeIds){
+      if(inventoryCount(s,id)>=1&&s.home.placed.length<MAX_PLACED){
+        s.home.inventory[id]--;if(!s.home.inventory[id])delete s.home.inventory[id];
+        s.home.placed.push(presetPlaced(id,nextPlacedUid(s),s.home.placed.length+1));
+      }else missing.push(id);
+    }
     s.home.activeAmbient=null;
-    msgs.push(theme.icon+' ¡Rincón nuevo! Tema «'+theme.name+'» aplicado.');
+    msgs.push(theme.icon+' ¡Rincón nuevo! Tema «'+theme.name+'» colocado.');
+    if(missing.length)
+      msgs.push('Te faltan estas piezas y no se han podido poner: '
+        +missing.map(id=>decorItem(id).name).join(', ')+'.');
     progress(s,'decor',now,msgs);
     diary(s,'Estrenó el tema «'+theme.name+'» en su rincón.',now,'decor');
-    return{ok:true,changed:true,price,msgs};
+    return{ok:true,changed:true,missing,msgs};
+  }
+  // Compatibilidad: comprar el lote y colocar el conjunto de una vez.
+  function applyTheme(s,themeId,now=Date.now()){
+    const bought=buyTheme(s,themeId,now);
+    if(!bought.ok)return bought;
+    const placed=placeTheme(s,themeId,now,{confirmReplace:true});
+    return{...placed,price:bought.price,msgs:bought.msgs.concat(placed.msgs)};
   }
   function saveAmbient(s,idx,now=Date.now()){
     if(!Number.isInteger(idx)||idx<0||idx>2)return{ok:false,msgs:['Ese ambiente no existe.']};
-    s.home.ambients[idx]={name:'Ambiente '+(idx+1),slots:{...s.home.slots}};
+    s.home.ambients[idx]={name:'Ambiente '+(idx+1),slots:{...s.home.slots},
+      placed:s.home.placed.map(o=>({...o}))};
     s.home.activeAmbient=idx;
     return{ok:true,msgs:['Ambiente '+(idx+1)+' guardado.']};
   }
+  // Cargar un ambiente sin duplicar ni perder: lo puesto vuelve al
+  // inventario y cada pieza del ambiente consume una unidad de ahí; si
+  // faltan unidades se coloca lo que se puede y se avisa.
   function loadAmbient(s,idx,now=Date.now()){
     const msgs=[];ensureDaily(s,now);
     if(!Number.isInteger(idx)||idx<0||idx>2)return{ok:false,msgs:['Ese ambiente no existe.']};
     const ambient=s.home.ambients[idx];
     if(!ambient)return{ok:false,msgs:['Ese ambiente está vacío. Guarda primero cómo tienes el rincón.']};
-    let changed=false;
-    for(const h of D.HOME_SLOTS){
-      const id=ambient.slots[h.id];const item=decorItem(id);
-      // Solo se aplican piezas que se tienen; las demás quedan como están.
-      if(item&&item.slot===h.id&&s.home.owned.includes(id)&&s.home.slots[h.id]!==id){
-        s.home.slots[h.id]=id;changed=true;
-      }
+    for(const o of s.home.placed)
+      s.home.inventory[o.decorId]=(s.home.inventory[o.decorId]||0)+1;
+    s.home.placed=[];
+    const missing=[];
+    for(const slot of BACKGROUND_SLOTS){
+      const id=ambient.slots[slot];
+      if(id&&inventoryCount(s,id)>=1)s.home.slots[slot]=id;
+      else if(id)missing.push(id);
+    }
+    const wanted=(ambient.placed||[]).slice().sort((a,b)=>a.z-b.z);
+    for(const o of wanted){
+      if(inventoryCount(s,o.decorId)>=1&&s.home.placed.length<MAX_PLACED){
+        s.home.inventory[o.decorId]--;
+        if(!s.home.inventory[o.decorId])delete s.home.inventory[o.decorId];
+        const size=PLACED_SIZES[o.size]?o.size:'mediano';
+        const pos=clampPlaced(o.x,o.y,size,decorItem(o.decorId).slot);
+        s.home.placed.push({uid:nextPlacedUid(s),decorId:o.decorId,x:pos.x,y:pos.y,
+          z:s.home.placed.length+1,flip:!!o.flip,size});
+      }else missing.push(o.decorId);
     }
     s.home.activeAmbient=idx;
-    if(changed){
-      msgs.push('Ambiente '+(idx+1)+' cargado en tu rincón.');
-      progress(s,'decor',now,msgs);
-      diary(s,'Cargó el Ambiente '+(idx+1)+' en su rincón.',now,'decor');
-    }else msgs.push('Tu rincón ya está como el Ambiente '+(idx+1)+'.');
-    return{ok:true,changed,msgs};
+    msgs.push('Ambiente '+(idx+1)+' cargado en tu rincón.');
+    if(missing.length)
+      msgs.push('No se han podido poner porque te faltan: '
+        +[...new Set(missing)].map(id=>decorItem(id)?decorItem(id).name:id).join(', ')
+        +'. Lo demás está colocado y no has perdido nada.');
+    progress(s,'decor',now,msgs);
+    diary(s,'Cargó el Ambiente '+(idx+1)+' en su rincón.',now,'decor');
+    return{ok:true,changed:true,missing,msgs};
   }
   // --- B1: carcasa ---
   function setShell(s,patch,now=Date.now()){
@@ -671,15 +1129,16 @@
       sent.gifts[targetId]=gift.id;sent.giftCount++;
       msgs.push('Regalo dejado: '+gift.icon+' '+gift.name);
     }else if(action==='useful'){
-      if(!['regar','snack'].includes(payload.kind))return fail('La visita útil es regar su planta o dejar su snack favorito.');
-      if(sent.useful[targetId])return fail('Hoy ya le hiciste una visita útil. Mañana podrás repetir.');
-      sent.useful[targetId]=payload.kind;
-      msgs.push(payload.kind==='regar'?'Le regaste la planta. ¡Qué buena visita! 💧':'Le dejaste su snack favorito. ¡Qué buena visita! 🍪');
-      // Recompensa solo en las 3 primeras visitas útiles del día.
+      const help=D.HELP_ACTIONS.find(h=>h.id===payload.kind);
+      if(!help)return fail('Elige una ayuda: regar su huerto, dejarle un snack, ordenar su rincón o jugar un rato.');
+      if(sent.useful[targetId])return fail('Hoy ya le echaste una mano. Mañana podrás ayudarle otra vez.');
+      sent.useful[targetId]=help.id;
+      msgs.push(help.icon+' '+help.name+': hecho. ¡Qué buena visita!');
+      // Recompensa solo en las 3 primeras ayudas del día.
       if(sent.usefulRewarded<3){
         rewarded=true;sent.usefulRewarded++;s.coins+=8;
         addSkill(s,'expresion',3,now);
-        msgs.push('Visita útil: +8 monedas y +3 de Expresión.');
+        msgs.push('Ayuda de visita: +8 monedas y +3 de Expresión.');
       }
     }else{ // caress
       if(sent.caresses[targetId])return fail('Hoy ya le hiciste una caricia. Mañana podrás repetir.');
@@ -694,18 +1153,335 @@
   function receiveGesture(s,entry,now=Date.now()){
     if(!isObj(entry)||typeof entry.nickname!=='string'||!entry.nickname.trim())
       return{ok:false,msgs:['Esa visita no trae apodo.']};
-    const aliases={pegatina:'sticker',regalo:'gift',util:'useful',útil:'useful',caricia:'caress'};
-    const gesture=aliases[entry.gesture]||entry.gesture;
-    if(!['sticker','gift','useful','caress'].includes(gesture))
-      return{ok:false,msgs:['Ese gesto de visita no existe.']};
+    const aliases={pegatina:'sticker',regalo:'gift',util:'useful',útil:'useful',caricia:'caress',ayuda:'help'};
+    let gesture=aliases[entry.gesture]||entry.gesture;
+    if(gesture==='help'&&D.HELP_ACTIONS.some(h=>h.id===entry.kind))gesture='help-'+entry.kind;
+    if(gesture==='useful'&&D.HELP_ACTIONS.some(h=>h.id===entry.kind))gesture='useful-'+entry.kind;
+    const known=['sticker','gift','useful','caress','gift-real'].includes(gesture)
+      ||/^(useful|help)-(regar|snack|ordenar|jugar)$/.test(gesture);
+    if(!known)return{ok:false,msgs:['Ese gesto de visita no existe.']};
     const sticker=D.STICKERS.some(x=>x.id===entry.sticker)?entry.sticker:null;
     const gift=D.GIFTS.some(x=>x.id===entry.gift)?entry.gift:null;
     const nickname=entry.nickname.trim().slice(0,24);
-    s.social.guestbook.unshift({at:now,nickname,sticker,gesture,gift});
+    s.social.guestbook.unshift({at:now,nickname,sticker,gesture,gift,
+      kind:typeof entry.kind==='string'?entry.kind:null,
+      itemId:typeof entry.itemId==='string'?entry.itemId:null,
+      phraseId:typeof entry.phraseId==='string'?entry.phraseId:null});
     s.social.guestbook=s.social.guestbook.slice(0,30);
     // El libro guarda todas las visitas; el diario, una entrada al día.
     diaryOnceADay(s,'Recibió una visita de '+nickname+'.',now,'visit-received');
     return{ok:true,msgs:['¡'+nickname+' te ha hecho una visita!']};
+  }
+  // --- B1.1: regalos de verdad (decoración, semilla o comida) ---
+  // Topes: 3 enviados al día y 1 por amigo y día (fecha de Madrid).
+  // Bloquear impide regalar y recibir. Aceptar dos veces no suma dos veces.
+  function validGiftItem(kind,itemId){
+    if(kind==='decor')return !!decorItem(itemId);
+    if(kind==='semilla')return !!D.CROPS[itemId];
+    if(kind==='comida')return ['food','sweet'].includes(itemId)
+      ||D.RECIPES.some(r=>r.id===itemId)||D.SPECIALS.some(r=>r.id===itemId);
+    return false;
+  }
+  function giftItemInfo(kind,itemId){
+    if(kind==='decor'){const d=decorItem(itemId);return d?{name:d.name,icon:d.icon,img:d.img||null}:null}
+    if(kind==='semilla'){const c=D.CROPS[itemId];return c?{name:'Semilla de '+c.name.toLowerCase(),icon:'🌱',img:null}:null}
+    if(kind==='comida'){
+      const item=D.BASICS[itemId]||D.RECIPES.find(r=>r.id===itemId)||D.SPECIALS.find(r=>r.id===itemId);
+      return item?{name:item.name,icon:item.icon,img:null}:null;
+    }
+    return null;
+  }
+  function giftableItems(s){
+    const items=[];
+    for(const[id,qty]of Object.entries(s.home.inventory))
+      if(qty>0&&decorItem(id)&&decorItem(id).price>0)
+        items.push({kind:'decor',itemId:id,qty,...giftItemInfo('decor',id)});
+    for(const[id,qty]of Object.entries(s.inventory.seeds))
+      if(qty>0&&D.CROPS[id])items.push({kind:'semilla',itemId:id,qty,...giftItemInfo('semilla',id)});
+    for(const id of['food','sweet'])
+      if(s.inventory[id]>0)items.push({kind:'comida',itemId:id,qty:s.inventory[id],...giftItemInfo('comida',id)});
+    for(const[id,qty]of Object.entries(s.inventory.dishes))
+      if(qty>0&&D.RECIPES.some(r=>r.id===id))items.push({kind:'comida',itemId:id,qty,...giftItemInfo('comida',id)});
+    for(const[id,qty]of Object.entries(s.inventory.specials))
+      if(qty>0&&D.SPECIALS.some(r=>r.id===id))items.push({kind:'comida',itemId:id,qty,...giftItemInfo('comida',id)});
+    return items;
+  }
+  // Precio de comprar para regalar (precio completo de catálogo, sin
+  // oferta del día), espejo de precio_item_regalo() en el servidor.
+  // null si no se puede comprar: plato cocinado o pieza inicial.
+  function giftBuyPrice(kind,itemId){
+    if(kind==='decor'){const d=decorItem(itemId);return d&&d.price>0?d.price:null}
+    if(kind==='semilla')return D.CROPS[itemId]?D.CROPS[itemId].seedPrice:null;
+    if(kind==='comida'){
+      if(D.BASICS[itemId])return D.BASICS[itemId].price;
+      const sp=D.SPECIALS.find(r=>r.id===itemId);return sp?sp.price:null;
+    }
+    return null;
+  }
+  function ensureSentDay(s,now){
+    const today=dayKey(now);
+    if(s.social.sent.date!==today)s.social.sent=freshSent(today);
+    return s.social.sent;
+  }
+  // Comprueba topes, bloqueo, frase y posesión sin gastar nada todavía
+  // (la interfaz lo usa antes de llamar al servidor).
+  function canSendRealGift(s,opts,now=Date.now()){
+    opts=isObj(opts)?opts:{};
+    const fail=msg=>({ok:false,msgs:[msg]});
+    if(typeof opts.targetId!=='string'||!opts.targetId)return fail('Elige a qué amigo se lo regalas.');
+    if(s.social.blocked.includes(opts.targetId))
+      return fail('Has bloqueado a este perfil, así que no puedes regalarle nada.');
+    if(!validGiftItem(opts.kind,opts.itemId))return fail('Ese regalo no se puede enviar.');
+    if(!D.GIFT_PHRASES.some(f=>f.id===opts.phraseId))return fail('Elige una frase para acompañar el regalo.');
+    // En remoto los topes diarios los manda el servidor (los contadores
+    // locales pueden venir de vecinos de ejemplo o de otro dispositivo):
+    // opts.skipDailyLimits deja solo posesión, frase y bloqueo.
+    if(!opts.skipDailyLimits){
+      const sent=ensureSentDay(s,now);
+      if(sent.realGifts[opts.targetId])
+        return fail('Hoy ya le regalaste algo a este amigo. Mañana podrás regalarle otra cosa.');
+      if(sent.realGiftCount>=3)
+        return fail('Hoy ya enviaste 3 regalos. Mañana podrás enviar más.');
+    }
+    if(opts.buy){
+      const price=giftBuyPrice(opts.kind,opts.itemId);
+      if(price===null)return fail(opts.kind==='decor'
+        ?'La pieza inicial de tu rincón no se regala.'
+        :'Eso no se puede comprar para regalar; sale de tu inventario.');
+      if(s.coins<price)return fail('Comprar eso para regalar cuesta '+price+' monedas y aún no te llega.');
+    }else if(opts.kind==='decor'){
+      if(decorItem(opts.itemId).price===0)return fail('La pieza inicial de tu rincón no se regala.');
+      if(inventoryCount(s,opts.itemId)<1)
+        return fail(placedCount(s,opts.itemId)
+          ?'Está puesta en tu habitación: retírala al inventario para regalarla.'
+          :'No tienes esa pieza en tu inventario.');
+    }else if(opts.kind==='semilla'){
+      if((s.inventory.seeds[opts.itemId]||0)<1)return fail('No tienes esa semilla.');
+    }else{
+      const bag=D.BASICS[opts.itemId]?s.inventory
+        :D.RECIPES.some(r=>r.id===opts.itemId)?s.inventory.dishes:s.inventory.specials;
+      if((bag[opts.itemId]||0)<1)return fail('No tienes eso en tu mochila.');
+    }
+    return{ok:true,msgs:[]};
+  }
+  function sendRealGift(s,opts,now=Date.now()){
+    const check=canSendRealGift(s,opts,now);
+    if(!check.ok)return{...check,rewarded:false};
+    const info=giftItemInfo(opts.kind,opts.itemId);
+    if(opts.buy){
+      s.coins-=giftBuyPrice(opts.kind,opts.itemId);
+      s.counters.buys=(s.counters.buys||0)+1;
+    }else if(opts.kind==='decor'){
+      s.home.inventory[opts.itemId]--;
+      if(!s.home.inventory[opts.itemId]){
+        delete s.home.inventory[opts.itemId];
+        const item=decorItem(opts.itemId);
+        if(isBackgroundDecor(opts.itemId)&&s.home.slots[item.slot]===opts.itemId)
+          s.home.slots[item.slot]=initialDecor(item.slot).id;
+      }
+    }else if(opts.kind==='semilla')s.inventory.seeds[opts.itemId]--;
+    else{
+      const bag=D.BASICS[opts.itemId]?s.inventory
+        :D.RECIPES.some(r=>r.id===opts.itemId)?s.inventory.dishes:s.inventory.specials;
+      bag[opts.itemId]--;
+    }
+    const sent=ensureSentDay(s,now);
+    sent.realGifts[opts.targetId]=opts.kind+':'+opts.itemId;
+    sent.realGiftCount++;
+    s.counters.giftsSent=(s.counters.giftsSent||0)+1;
+    s.counters.visitGestures=(s.counters.visitGestures||0)+1;
+    const gift={id:'regalo-'+(s.social.nextGiftSeq++),kind:opts.kind,itemId:opts.itemId,
+      phraseId:opts.phraseId,at:now,
+      fromName:(s.profile&&s.profile.nickname)||s.pet.name};
+    const msgs=['🎁 Regalo enviado: '+info.icon+' '+info.name
+      +(opts.targetName?' para '+opts.targetName:'')+'.'];
+    diaryOnceADay(s,'Envió un regalo: '+info.name+'.',now,'gift-sent');
+    progress(s,'visit',now,msgs);
+    return{ok:true,msgs,gift};
+  }
+  function receiveRealGift(s,entry,now=Date.now()){
+    if(!isObj(entry)||typeof entry.id!=='string'||!entry.id)
+      return{ok:false,msgs:['Ese regalo no trae identificador.']};
+    if(!validGiftItem(entry.kind,entry.itemId))
+      return{ok:false,msgs:['Ese regalo no se reconoce.']};
+    if(entry.fromId&&s.social.blocked.includes(entry.fromId))
+      return{ok:false,blocked:true,msgs:['Regalo de un perfil bloqueado: no entra en tu bandeja.']};
+    if(s.social.acceptedGiftIds.includes(entry.id)
+      ||s.social.inbox.some(g=>g.id===entry.id))
+      return{ok:false,duplicate:true,msgs:['Ese regalo ya estaba en tu bandeja.']};
+    const gift={id:entry.id,fromId:typeof entry.fromId==='string'?entry.fromId:'',
+      fromName:typeof entry.fromName==='string'&&entry.fromName?entry.fromName.slice(0,24):'Un vecino',
+      kind:entry.kind,itemId:entry.itemId,
+      phraseId:D.GIFT_PHRASES.some(f=>f.id===entry.phraseId)?entry.phraseId:D.GIFT_PHRASES[0].id,
+      at:Number.isFinite(+entry.at)?+entry.at:now};
+    s.social.inbox.unshift(gift);
+    s.social.inbox=s.social.inbox.slice(0,50);
+    const info=giftItemInfo(gift.kind,gift.itemId);
+    s.social.guestbook.unshift({at:now,nickname:gift.fromName,sticker:null,
+      gesture:'gift-real',gift:null,kind:gift.kind,itemId:gift.itemId,phraseId:gift.phraseId});
+    s.social.guestbook=s.social.guestbook.slice(0,30);
+    diaryOnceADay(s,'Recibió un regalo de '+gift.fromName+': '+info.name+'.',now,'gift-received');
+    return{ok:true,msgs:['🎁 ¡'+gift.fromName+' te ha enviado un regalo! Míralo en tu bandeja de Visitas.'],gift};
+  }
+  function acceptGift(s,giftId,now=Date.now()){
+    if(s.social.acceptedGiftIds.includes(giftId))
+      return{ok:false,msgs:['Ese regalo ya lo aceptaste. No se suma dos veces.']};
+    const i=s.social.inbox.findIndex(g=>g.id===giftId);
+    if(i<0)return{ok:false,msgs:['Ese regalo ya no está en tu bandeja.']};
+    const gift=s.social.inbox[i];
+    const current=gift.kind==='decor'?inventoryCount(s,gift.itemId)
+      :gift.kind==='semilla'?(s.inventory.seeds[gift.itemId]||0)
+      :(D.BASICS[gift.itemId]?s.inventory[gift.itemId]
+        :D.RECIPES.some(r=>r.id===gift.itemId)?s.inventory.dishes[gift.itemId]
+        :s.inventory.specials[gift.itemId])||0;
+    if(current>=999)
+      return{ok:false,msgs:['Tu inventario está llenísimo de eso. El regalo se queda en tu bandeja.']};
+    s.social.inbox.splice(i,1);
+    s.social.acceptedGiftIds.push(gift.id);
+    s.social.acceptedGiftIds=s.social.acceptedGiftIds.slice(-100);
+    if(gift.kind==='decor')
+      s.home.inventory[gift.itemId]=(s.home.inventory[gift.itemId]||0)+1;
+    else if(gift.kind==='semilla')
+      s.inventory.seeds[gift.itemId]=(s.inventory.seeds[gift.itemId]||0)+1;
+    else{
+      const bag=D.BASICS[gift.itemId]?s.inventory
+        :D.RECIPES.some(r=>r.id===gift.itemId)?s.inventory.dishes:s.inventory.specials;
+      bag[gift.itemId]=(bag[gift.itemId]||0)+1;
+    }
+    s.counters.giftsReceived=(s.counters.giftsReceived||0)+1;
+    const info=giftItemInfo(gift.kind,gift.itemId);
+    const where=gift.kind==='decor'?'Ya está en tu inventario de Casa: ponlo donde quieras.'
+      :gift.kind==='semilla'?'Ya está en tus semillas del Huerto.':'Ya está en tu mochila.';
+    diary(s,'Aceptó el regalo de '+gift.fromName+': '+info.name+'.',now,'gift-accepted');
+    return{ok:true,msgs:['🎁 '+info.icon+' '+info.name+' de '+gift.fromName+'. '+where],gift};
+  }
+  // Modo local: de vez en cuando un vecino de ejemplo deja un regalo en tu
+  // bandeja para probar a aceptarlo. Determinista por día, sin spam: solo
+  // si no hay ninguno pendiente y no llegó ya uno hoy.
+  function maybeDemoGift(s,now=Date.now()){
+    const today=dayKey(now);
+    if(s.social.inbox.length||s.social.lastDemoGiftDay===today)
+      return{ok:false,msgs:[]};
+    const id='ejemplo-'+today;
+    s.social.lastDemoGiftDay=today;
+    if(s.social.acceptedGiftIds.includes(id))return{ok:false,msgs:[]};
+    const rnd=seeded('regalo-ejemplo-'+today);
+    const neighbors=D.DEMO_NEIGHBORS.filter(n=>!s.social.blocked.includes(n.id));
+    if(!neighbors.length)return{ok:false,msgs:[]};
+    const from=neighbors[Math.floor(rnd()*neighbors.length)];
+    const pool=[{kind:'semilla',itemId:'lechuga'},{kind:'comida',itemId:'food'},
+      {kind:'semilla',itemId:'zanahoria'},{kind:'comida',itemId:'sweet'},
+      {kind:'semilla',itemId:'tomate'},{kind:'decor',itemId:'planta-helecho'},
+      {kind:'comida',itemId:'galleta'},{kind:'decor',itemId:'luz-lampara-papel'}];
+    const item=pool[Math.floor(rnd()*pool.length)];
+    const phrase=D.GIFT_PHRASES[Math.floor(rnd()*D.GIFT_PHRASES.length)];
+    return receiveRealGift(s,{id,fromId:from.id,fromName:from.nickname,
+      kind:item.kind,itemId:item.itemId,phraseId:phrase.id,at:now},now);
+  }
+  // Ayudar en visita (una acción al día por anfitrión; recompensa solo en
+  // las 3 primeras del día). Sustituye a la antigua visita útil.
+  function helpNeighbor(s,targetId,kind,now=Date.now()){
+    return socialGesture(s,'useful',targetId,{kind},now);
+  }
+  // Efecto pequeño y amable cuando te ayudan a ti.
+  function receiveHelp(s,entry,now=Date.now()){
+    if(!isObj(entry)||typeof entry.nickname!=='string'||!entry.nickname.trim())
+      return{ok:false,msgs:['Esa ayuda no trae apodo.']};
+    const help=D.HELP_ACTIONS.find(h=>h.id===entry.kind);
+    if(!help)return{ok:false,msgs:['Esa ayuda no existe.']};
+    if(entry.fromId&&s.social.blocked.includes(entry.fromId))
+      return{ok:false,blocked:true,msgs:['Ayuda de un perfil bloqueado: no se aplica.']};
+    const nickname=entry.nickname.trim().slice(0,24);
+    const today=dayKey(now);
+    if(s.social.guestbook.some(e=>e.nickname===nickname
+      &&e.gesture==='help-'+help.id&&dayKey(e.at)===today))
+      return{ok:false,msgs:['Hoy ya te ayudó así. Mañana, otra vez.']};
+    // Mismos efectos acotados que aplicar el servidor en
+    // ayudar_en_visita, para que el ejemplo local se sienta igual.
+    const st=s.pet.stats;
+    if(help.id==='regar'){
+      for(const plot of s.garden)
+        if(plot.crop)plot.wateredUntil=Math.max(plot.wateredUntil||0,now+2*3600e3);
+      st.joy=clamp(st.joy+1);
+    }else if(help.id==='snack'){st.hunger=clamp(st.hunger+6);st.joy=clamp(st.joy+4)}
+    else if(help.id==='ordenar'){st.joy=clamp(st.joy+3);st.hygiene=clamp(st.hygiene+2)}
+    else if(help.id==='jugar'){st.joy=clamp(st.joy+5);st.energy=clamp(st.energy+2)}
+    s.social.guestbook.unshift({at:now,nickname,sticker:null,gesture:'help-'+help.id,
+      gift:null,kind:help.id,itemId:null,phraseId:null});
+    s.social.guestbook=s.social.guestbook.slice(0,30);
+    diaryOnceADay(s,nickname+' echó una mano: '+help.name.toLowerCase()+'.',now,'help-received');
+    return{ok:true,msgs:[help.icon+' '+nickname+' te ayudó: '+help.name.toLowerCase()+'.']};
+  }
+  // --- Registro local de lo que ya hizo el servidor (flujo remoto) ---
+  // Con sesión, enviar/aceptar/ayudar lo ejecuta el servidor sobre la
+  // partida guardada (descuenta, cobra o suma él) y el cliente adopta la
+  // partida devuelta. Estas funciones SOLO registran lo social que el
+  // servidor no toca —topes locales del día, contadores, diario, misión
+  // de visita y Expresión— una sola vez, sin tocar monedas ni
+  // inventario: si se sumaran aquí también, habría doble cobro/doble
+  // suma. La Expresión la suma el cliente tras el ok del servidor
+  // porque ayudar_en_visita no la aplica (solo paga las 8 monedas).
+  function recordRemoteGiftSent(s,opts,now=Date.now()){
+    opts=isObj(opts)?opts:{};
+    if(typeof opts.targetId!=='string'||!opts.targetId||!validGiftItem(opts.kind,opts.itemId))
+      return{ok:false,msgs:['Ese regalo no se puede registrar.']};
+    const sent=ensureSentDay(s,now);
+    if(sent.realGifts[opts.targetId])
+      return{ok:false,duplicate:true,msgs:[]};
+    sent.realGifts[opts.targetId]=opts.kind+':'+opts.itemId;
+    sent.realGiftCount++;
+    if(opts.buy)s.counters.buys=(s.counters.buys||0)+1;
+    s.counters.giftsSent=(s.counters.giftsSent||0)+1;
+    s.counters.visitGestures=(s.counters.visitGestures||0)+1;
+    const info=giftItemInfo(opts.kind,opts.itemId);
+    const msgs=['🎁 Regalo enviado: '+info.icon+' '+info.name
+      +(opts.targetName?' para '+opts.targetName:'')+'.'];
+    diaryOnceADay(s,'Envió un regalo: '+info.name+'.',now,'gift-sent');
+    progress(s,'visit',now,msgs);
+    return{ok:true,msgs};
+  }
+  function recordRemoteGiftAccepted(s,gift,now=Date.now()){
+    const entry=isObj(gift)?gift:s.social.inbox.find(g=>g.id===gift);
+    const giftId=entry?entry.id:gift;
+    if(typeof giftId!=='string'||!giftId)
+      return{ok:false,msgs:['Ese regalo no trae identificador.']};
+    // Fuera de la bandeja mostrada en cualquier caso: el servidor ya lo
+    // sumó (o ya estaba aceptado) y no debe poder aceptarse otra vez.
+    s.social.inbox=s.social.inbox.filter(g=>g.id!==giftId);
+    if(s.social.acceptedGiftIds.includes(giftId))
+      return{ok:false,duplicate:true,msgs:[]};
+    s.social.acceptedGiftIds.push(giftId);
+    s.social.acceptedGiftIds=s.social.acceptedGiftIds.slice(-100);
+    s.counters.giftsReceived=(s.counters.giftsReceived||0)+1;
+    const info=entry?giftItemInfo(entry.kind,entry.itemId):null;
+    const fromName=entry&&typeof entry.fromName==='string'&&entry.fromName
+      ?entry.fromName.slice(0,24):'Un vecino';
+    const msgs=[];
+    if(info){
+      const where=entry.kind==='decor'?'Ya está en tu inventario de Casa: ponlo donde quieras.'
+        :entry.kind==='semilla'?'Ya está en tus semillas del Huerto.':'Ya está en tu mochila.';
+      msgs.push('🎁 '+info.icon+' '+info.name+' de '+fromName+'. '+where);
+      diary(s,'Aceptó el regalo de '+fromName+': '+info.name+'.',now,'gift-accepted');
+    }
+    return{ok:true,msgs,gift:entry||null};
+  }
+  function recordRemoteHelp(s,targetId,kind,rewarded,now=Date.now()){
+    const help=D.HELP_ACTIONS.find(h=>h.id===kind);
+    if(!help||typeof targetId!=='string'||!targetId)
+      return{ok:false,rewarded:false,msgs:['Esa ayuda no existe.']};
+    const sent=ensureSentDay(s,now);
+    if(sent.useful[targetId])
+      return{ok:false,duplicate:true,rewarded:false,msgs:[]};
+    sent.useful[targetId]=kind;
+    if(rewarded)sent.usefulRewarded++;
+    s.counters.visitGestures=(s.counters.visitGestures||0)+1;
+    // Expresión como en local: +2 por el gesto y +3 si tocó recompensa.
+    // Las 8 monedas NO se suman aquí: ya vienen en la partida adoptada.
+    addSkill(s,'expresion',rewarded?5:2,now);
+    const msgs=[help.icon+' '+help.name+': hecho. ¡Qué buena visita!'];
+    if(rewarded)msgs.push('Ayuda de visita: +8 monedas y +3 de Expresión.');
+    progress(s,'visit',now,msgs);
+    return{ok:true,msgs,rewarded:!!rewarded};
   }
   function toggleFavorite(s,id){
     if(typeof id!=='string'||!id)return{ok:false,msgs:['Falta el perfil.']};
@@ -736,20 +1512,34 @@
     s.social.reported=s.social.reported.slice(-60);
     return{ok:true,msgs:['Denuncia registrada. Gracias por cuidar la vecindad.']};
   }
+  // Foto pública: lo que ve un visitante (nunca la partida entera ni el
+  // correo). La casa va tal cual: fondo, colocaciones libres e
+  // inventario de decoración. El snack favorito solo se enseña si ya
+  // se descubrió jugando (sin spoilers).
   function publicSnapshot(s){
-    const home=isObj(s.home)?s.home:{};
     const shell=isObj(s.shell)?s.shell:{};
+    const fav=s.favorite&&s.favorite.discovered
+      ?(D.BASICS[s.favorite.id]||D.RECIPES.find(r=>r.id===s.favorite.id)||
+        D.SPECIALS.find(r=>r.id===s.favorite.id)||{}).name||null:null;
     return {petName:s.pet.name,color:s.pet.color,stage:s.pet.stage,variant:s.pet.variant,
       level:s.pet.level,accessory:s.pet.accessory,mood:mood(s).face,hatched:s.pet.hatched,
-      home:{slots:{...initialSlots(),...(isObj(home.slots)?home.slots:{})}},
+      home:homeView(s.home),
       shell:{visible:shell.visible!==false,color:shell.color||'menta',
         pattern:shell.pattern||'liso',sticker:shell.sticker||null},
+      favoriteSnack:fav,
+      plantThirsty:(s.garden||[]).some(plot=>plot.crop&&!(plot.wateredUntil>Date.now())),
       friendCode:isObj(s.social)?s.social.friendCode||null:null};
   }
   return {clamp,dayKey,HATCH_TAPS,levelFromXp,xpForLevel,stageFromXp,dominantSkill,createState,normalize,applyTime,
     hatch,care,buy,sell,equip,priceOf,plant,water,fertilize,harvest,expandGarden,cropProgress,cropReadyAt,
     canCook,cook,feedDish,claimMission,minigameFinish,mood,publicSnapshot,ensureDaily,diary,
-    decorItem,themeMissing,themePrice,applyDecor,applyTheme,saveAmbient,loadAmbient,setShell,
+    decorItem,themeMissing,themePrice,applyDecor,buyTheme,placeTheme,applyTheme,saveAmbient,loadAmbient,setShell,
+    BACKGROUND_SLOTS,FREE_SLOTS,MAX_PLACED,PLACED_SIZES,RUG_SIZES,clampPlaced,homeView,
+    inventoryCount,placedCount,ownedCount,placeDecor,movePlaced,removePlaced,
+    bringToFront,sendToBack,flipPlaced,resizePlaced,
     validateNickname,giftTray,socialGesture,receiveGesture,toggleFavorite,blockProfile,
+    validGiftItem,giftItemInfo,giftableItems,giftBuyPrice,canSendRealGift,sendRealGift,
+    recordRemoteGiftSent,recordRemoteGiftAccepted,recordRemoteHelp,
+    receiveRealGift,acceptGift,maybeDemoGift,helpNeighbor,receiveHelp,
     unblockProfile,reportProfile,isValidFriendCode,normalizeFriendCode};
 });

@@ -29,11 +29,11 @@ box-shadow:var(--shadow);padding:14px;margin:12px 0}
 .card h3{margin:14px 0 8px;font-size:15px}
 .muted{color:var(--muted);font-size:14px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.spread{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.spread{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .grid{display:grid;gap:10px}
-.grid.cols2{grid-template-columns:repeat(2,1fr)}
-.grid.cols3{grid-template-columns:repeat(3,1fr)}
-@media(max-width:420px){.grid.cols3{grid-template-columns:repeat(2,1fr)}}
+.grid.cols2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid.cols3{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:420px){.grid.cols3{grid-template-columns:repeat(2,minmax(0,1fr))}}
 input[type=text]{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:12px;width:100%}
 label.switch{display:flex;gap:8px;align-items:center;font-weight:600;cursor:pointer}
 .tabbar{position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:40;

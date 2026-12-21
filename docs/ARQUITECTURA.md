@@ -23,9 +23,12 @@ reescribir nada.
 
 - Un único objeto JSON versionado (`schema: 1`) con mascota, estadísticas,
   inventario, huerto, deseo, rasgos, habilidades, misiones, tienda del día,
-  logros, colección, récords, diario, perfil, casa (`home`: huecos,
-  piezas, ambientes), carcasa (`shell`) y social (`social`: código de
-  amigo, favoritos, bloqueados, libro de visitas y gestos enviados hoy).
+  logros, colección, récords, diario, perfil, casa (`home`: fondo por
+  huecos en `slots`, inventario con cantidades en `inventory`,
+  colocaciones libres en `placed` y ambientes), carcasa (`shell`) y
+  social (`social`: código de amigo, favoritos, bloqueados, libro de
+  visitas, bandeja de regalos y gestos enviados hoy). Invariante de la
+  casa: inventario + colocadas = total poseído de cada pieza.
 - `createState()` crea, `normalize()` migra/repara estados antiguos o
   parciales, `applyTime()` aplica el paso del tiempo por pasos horarios.
 - Toda acción (`care`, `buy`, `plant`, `cook`, `minigameFinish`…) muta el
@@ -85,10 +88,31 @@ Decisiones:
 - Caricia: RPC `give_caress(target)` — una por visitante/anfitrión/día
   (Europe/Madrid) gracias a la PK de `caresses`; devuelve `ya-hoy` si se
   repite. El visitante no escribe jamás en `game_saves` ajeno.
-- Gestos B1: RPC `leave_sticker`, `send_gift` (1 por anfitrión/día y
-  máximo 5/día) y `useful_visit` (recompensa solo en las 3 primeras del
-  día), con ids de listas cerradas y sin texto libre. El anfitrión se
-  pinta presente en su rincón decorado, en modo lectura.
+- Gestos B1: RPC `leave_sticker` y `send_gift` (cositas efímeras, 1 por
+  anfitrión/día y máximo 5/día), con ids de listas cerradas y sin texto
+  libre. El anfitrión se pinta presente en su habitación decorada
+  (fondo + colocaciones libres), en modo lectura.
+- B1.1: regalos de verdad y ayudas, con el contrato cliente↔servidor
+  reconciliado en `js/storage.js` (constante `RPC`): `enviar_regalo`
+  (destinatario, tipo decoracion|semilla|comida, item_id, cantidad 1,
+  frase_id, comprado), `aceptar_regalo` (regalo_id), `bandeja_regalos`
+  y `ayudar_en_visita` (anfitrion, accion
+  regar_huerto|snack|ordenar_rincon|jugar). Topes 3 regalos/día y 1
+  por amigo, 1 ayuda al día por anfitrión con recompensa de 8 monedas
+  solo en las 3 primeras, frase cerrada y bloqueo en ambos sentidos.
+  El servidor descuenta del inventario, cobra la compra, suma lo
+  aceptado y paga la recompensa sobre la partida GUARDADA, sube su
+  versión y devuelve `{partida, version_partida}`. Por eso el cliente
+  sincroniza (push) ANTES de enviar/aceptar/ayudar y adopta partida y
+  versión DESPUÉS, antes de seguir guardando; con sesión remota no
+  descuenta ni suma también en local (sería doble cobro/doble suma) y
+  solo registra lo social que el servidor no toca (topes locales,
+  contadores, diario, misión y Expresión, una sola vez:
+  `recordRemoteGiftSent/Accepted/Help` en `js/logic.js`). Sin sesión,
+  la lógica local aplica los mismos topes y efectos con vecinos de
+  ejemplo. La foto pública lleva la casa tal cual (fondo, colocaciones
+  libres e inventario de decoración) y el snack favorito solo si ya
+  se descubrió.
 - Seguridad social: moderación de apodo en cliente y en servidor
   (trigger: longitud, sin enlaces, palabras vetadas normalizadas),
   `block_profile`/`unblock_profile` (corta gestos en ambos sentidos),

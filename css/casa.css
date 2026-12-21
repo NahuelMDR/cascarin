@@ -597,8 +597,11 @@ button.theme-card{
   font-size:12px;
   color:var(--muted);
 }
-/* Código de amigo: grande, con aire entre letras, fácil de copiar. */
+/* Código de amigo: grande, con aire entre letras, fácil de copiar.
+   Flexible para que junto al botón «Copiar» quepa en 320 px. */
 .friend-code{
+  flex:1 1 auto;
+  min-width:0;
   padding:12px 8px;
   font-size:clamp(24px,8vw,34px);
   font-weight:900;
@@ -722,3 +725,187 @@ button.theme-card:focus-visible,
 
 /* El rincón es la escena principal: sin el alto mínimo de la escena exterior. */
 .room.scene{min-height:238px}
+
+/* ---------- B1.1: imágenes PNG, colocación libre e inventario ----------
+   Objetos con posición en % y centro limitado por la lógica (clamp según
+   tamaño): ningún objeto se sale de la habitación a ningún ancho. */
+.img-wrap{
+  display:inline-grid;
+  place-items:center;
+  max-width:100%;
+  line-height:1;
+}
+.img-wrap img{
+  display:block;
+  max-width:100%;
+  max-height:100%;
+  object-fit:contain;
+  -webkit-user-drag:none;
+  user-select:none;
+}
+.img-fallback{display:none;font-size:34px;line-height:1.1}
+.img-fallback.always{display:block}
+.img-wrap.img-missing img{display:none}
+.img-wrap.img-missing .img-fallback{display:block}
+.decor-img{width:64px;height:64px}
+.decor-img .img-fallback{font-size:40px}
+.decor-swatch{
+  display:inline-block;
+  width:44px;
+  height:36px;
+  border-radius:10px;
+  border:1px solid var(--line);
+}
+.item-img{width:42px;height:42px}
+.item-img .img-fallback{font-size:30px}
+.inbox-img{width:52px;height:52px;flex:0 0 auto}
+.inbox-img .img-fallback{font-size:36px}
+.gift-img{width:44px;height:44px}
+.gift-img .img-fallback{font-size:30px}
+
+/* Objeto colocado: sustituye a los antiguos huecos fijos. El ancho va en
+   % de la habitación (con tope en px para pantallas anchas) y el centro
+   llega ya limitado desde la lógica según tamaño y tipo: la alfombra
+   es más ancha y baja, con su propio margen en clampPlaced(). */
+.room .placed-item{
+  position:absolute;
+  top:auto;
+  right:auto;
+  bottom:auto;
+  left:auto;
+  transform:translate(-50%,-50%) scaleX(var(--flip,1));
+  aspect-ratio:1;
+  padding:0;
+  border:0;
+  background:transparent;
+  font:inherit;
+  filter:drop-shadow(0 5px 6px rgba(120,72,40,.28));
+}
+.room .placed-item.size-pequeno{width:min(16%,84px)}
+.room .placed-item.size-mediano{width:min(24%,128px)}
+.room .placed-item.size-grande{width:min(34%,184px)}
+.room .placed-item.slot-alfombra{aspect-ratio:2.2;filter:none}
+.room .placed-item.slot-alfombra.size-pequeno{width:min(30%,150px)}
+.room .placed-item.slot-alfombra.size-mediano{width:min(44%,230px)}
+.room .placed-item.slot-alfombra.size-grande{width:min(58%,320px)}
+.placed-img{width:100%;height:100%}
+.placed-img img{width:100%;height:100%}
+.placed-img .img-fallback{font-size:clamp(30px,11vw,54px)}
+.room .placed-item.editable{
+  cursor:grab;
+  pointer-events:auto;
+  touch-action:none;
+  -webkit-tap-highlight-color:transparent;
+  border-radius:18px;
+}
+.room .placed-item.editable:active{cursor:grabbing}
+.room .placed-item.selected{
+  outline:3px dashed var(--accent,#2f9e6e);
+  outline-offset:2px;
+  background:rgba(255,255,255,.35);
+}
+.room .placed-item.editable:focus-visible{
+  outline:4px solid var(--accent,#2f9e6e);
+  outline-offset:2px;
+}
+/* La mascota queda por encima de los objetos de atrás; los traídos al
+   frente (z alto) pueden taparla un poco, como en una habitación real. */
+.room-pet{z-index:30}
+.room .poops{z-index:31}
+.room-hint{margin:10px 2px 0}
+.placed-controls{
+  margin-top:10px;
+  padding:10px;
+  background:var(--soft);
+  border:1px solid var(--line);
+  border-radius:16px;
+}
+.placed-controls .row{margin-top:8px}
+.placed-controls .btn{flex:1 1 auto;min-height:40px;white-space:normal}
+
+/* Inventario compacto: 3 columnas en móvil estrecho, botones que envuelven. */
+.inventory-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:8px;
+}
+@media(min-width:560px){
+  .inventory-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+.inventory-card{
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:5px;
+  padding:10px 6px;
+  text-align:center;
+  background:#fff;
+  border:2px solid var(--line);
+  border-radius:16px;
+}
+.inventory-card .decor-name{font-size:13px}
+.inventory-card .decor-meta{font-size:12px}
+.inventory-card .row{width:100%;justify-content:center;gap:5px}
+.inventory-card .btn{
+  flex:1 1 100%;
+  min-height:36px;
+  padding:5px 6px;
+  font-size:12.5px;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.giftable-list{display:grid;gap:6px}
+.giftable-row,
+.inbox-row{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-width:0;
+  padding:8px 10px;
+  background:var(--soft);
+  border:1px solid var(--line);
+  border-radius:14px;
+  overflow-wrap:anywhere;
+}
+.giftable-row{justify-content:space-between}
+.giftable-row>*{min-width:0}
+.giftable-row .btn,.inbox-row .btn{flex:0 0 auto;white-space:normal}
+.inbox-row{margin:8px 0}
+.inbox-row .info{flex:1;min-width:0}
+.shop-actions{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  align-items:stretch;
+  text-align:right;
+}
+.shop-actions .btn{white-space:normal;overflow-wrap:anywhere}
+.help-desc{
+  display:block;
+  margin-top:2px;
+  font-size:11.5px;
+  font-weight:500;
+  color:var(--muted);
+  line-height:1.25;
+}
+.modal label{display:block;margin:12px 0}
+.modal select{
+  display:block;
+  width:100%;
+  max-width:100%;
+  margin-top:6px;
+  padding:10px 12px;
+  font:inherit;
+  color:inherit;
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:12px;
+}
+.modal input[type=text]{margin-top:6px}
+@media(max-width:380px){
+  .decor-img{width:54px;height:54px}
+  .inventory-card{padding:8px 4px}
+  .inventory-card .decor-name{font-size:12px}
+  .placed-controls .btn{font-size:12.5px;padding:6px 8px}
+}

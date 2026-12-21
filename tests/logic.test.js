@@ -135,10 +135,18 @@ check('datos B1 coherentes', () => {
     assert.equal(items.filter(d => d.price === 0).length, 1, 'una inicial gratuita en ' + slot.id);
     for (const d of items) {
       assert.ok(d.sell < d.price || (d.price === 0 && d.sell === 0), 'vender nunca da beneficio: ' + d.id);
-      if (['pared', 'suelo', 'ventana'].includes(slot.id)) assert.ok(d.look.a && d.look.b, d.id);
-      else assert.deepEqual(d.look, {});
+      if (['pared', 'suelo', 'ventana'].includes(slot.id)) {
+        assert.ok(d.look.a && d.look.b, d.id);
+        assert.equal(d.img, undefined, 'el fondo sigue con degradados: ' + d.id);
+      } else {
+        assert.deepEqual(d.look, {});
+        assert.equal(d.img, 'assets/decor/' + d.id + '.png', 'PNG de colocación libre: ' + d.id);
+      }
     }
   }
+  assert.equal(D.DECOR.filter(d => d.img).length, 20, '20 piezas libres con PNG');
+  for (const a of D.ACCESSORIES)
+    assert.equal(a.img, 'assets/accesorios/' + a.id + '.png', 'PNG de accesorio: ' + a.id);
   assert.equal(D.THEMES.length, 3);
   for (const theme of D.THEMES) for (const slot of D.HOME_SLOTS) {
     const item = L.decorItem(theme.slots[slot.id]);
@@ -149,12 +157,19 @@ check('datos B1 coherentes', () => {
   assert.equal(D.SHELL_STICKERS.filter(x => x.price === 0).length, 2);
   assert.equal(D.STICKERS.length, 8);
   assert.ok(D.GIFTS.length >= 6);
+  assert.ok(D.GIFT_PHRASES.length >= 4 && D.GIFT_PHRASES.every(f => f.text.length > 5));
+  assert.deepEqual(D.HELP_ACTIONS.map(h => h.id), ['regar', 'snack', 'ordenar', 'jugar']);
   assert.ok(D.BANNED_WORDS.length >= 25 && D.BANNED_WORDS.length <= 40);
   for (const n of D.DEMO_NEIGHBORS) {
     assert.ok(L.isValidFriendCode(n.friendCode), n.id);
-    for (const slot of D.HOME_SLOTS) {
-      const item = L.decorItem(n.home.slots[slot.id]);
-      assert.ok(item && item.slot === slot.id, n.id + '/' + slot.id);
+    assert.deepEqual(Object.keys(n.home.slots).sort(), ['pared', 'suelo', 'ventana'],
+      'el fondo del vecino va por huecos: ' + n.id);
+    assert.equal(n.home.placed.length, 5, 'colocaciones libres del vecino: ' + n.id);
+    for (const o of n.home.placed) {
+      const item = L.decorItem(o.decorId);
+      assert.ok(item && L.FREE_SLOTS.includes(item.slot), n.id + '/' + o.decorId);
+      const clamped = L.clampPlaced(o.x, o.y, o.size);
+      assert.deepEqual({ x: o.x, y: o.y }, clamped, 'dentro de la habitación: ' + n.id);
     }
     assert.ok(D.SHELL_COLORS.some(c => c.id === n.shell.color));
     assert.ok(D.SHELL_PATTERNS.some(p => p.id === n.shell.pattern));
@@ -164,10 +179,13 @@ check('datos B1 coherentes', () => {
     assert.equal(typeof n.plantThirsty, 'boolean');
   }
 });
-check('decoración: comprar, aplicar, no repetir y vender puesta', () => {
+check('decoración: comprar al inventario, fondo, repetir y vender', () => {
   const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
   s.coins = 500; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
   s.missions.list = [{ id: 'decora', tag: 'decor', name: 'Compra o cambia una decoración', target: 1, reward: 16, progress: 0, claimed: false }];
+  assert.deepEqual(Object.keys(s.home.slots).sort(), ['pared', 'suelo', 'ventana'],
+    'slots solo para el fondo');
+  assert.equal(s.home.placed.length, 5, 'las 5 piezas iniciales libres vienen puestas');
   const item = L.decorItem('pared-menta');
   assert.equal(L.priceOf(s, 'decor', item.id), item.price);
   assert.equal(L.applyDecor(s, 'pared', item.id, T0).ok, false, 'sin tenerla no se aplica');
@@ -175,28 +193,87 @@ check('decoración: comprar, aplicar, no repetir y vender puesta', () => {
   assert.equal(L.buy(s, 'decor', item.id, T0).ok, true);
   assert.equal(s.coins, before - item.price + 20, 'precio menos logro «Mi rincón» (+20)');
   assert.ok(s.achievements.includes('primera-decoracion'));
-  assert.equal(s.counters.decorBuys, 1);
+  assert.equal(L.inventoryCount(s, item.id), 1, 'comprar va al inventario, no se coloca sola');
+  assert.equal(s.home.slots.pared, 'pared-crema', 'el fondo no cambia solo');
   assert.equal(s.missions.list[0].progress, 1, 'comprar avanza la misión de decoración');
-  assert.equal(L.buy(s, 'decor', item.id, T0).ok, false, 'no se compra dos veces');
+  // Comprar otra vez: cantidades en el inventario.
+  assert.equal(L.buy(s, 'decor', item.id, T0).ok, true, 'se puede comprar varias veces');
+  assert.equal(L.ownedCount(s, item.id), 2);
   assert.equal(L.applyDecor(s, 'suelo', item.id, T0).ok, false, 'hueco equivocado');
   assert.equal(L.applyDecor(s, 'pared', item.id, T0).ok, true);
   assert.equal(s.home.slots.pared, item.id);
-  assert.equal(L.saveAmbient(s, 0, T0).ok, true);
+  assert.equal(L.ownedCount(s, item.id), 2, 'poner el fondo no consume la unidad');
   const coinsBeforeSell = s.coins;
   const sold = L.sell(s, 'decor', item.id, T0);
   assert.equal(sold.ok, true); assert.equal(sold.value, item.sell);
   assert.ok(item.sell < item.price, 'vender nunca da beneficio');
   assert.equal(s.coins, coinsBeforeSell + item.sell);
-  assert.equal(s.home.slots.pared, 'pared-crema', 'puesta al vender: vuelve la inicial');
-  assert.equal(s.home.ambients[0].slots.pared, 'pared-crema', 'también en el ambiente guardado');
-  assert.ok(!s.home.owned.includes(item.id));
+  assert.equal(L.ownedCount(s, item.id), 1);
+  assert.equal(s.home.slots.pared, item.id, 'queda una unidad: el fondo se mantiene');
+  assert.equal(L.sell(s, 'decor', item.id, T0).ok, true);
+  assert.equal(s.home.slots.pared, 'pared-crema', 'sin unidades: vuelve la inicial');
   assert.equal(L.sell(s, 'decor', 'pared-crema', T0).ok, false, 'la inicial no se vende');
+  assert.equal(L.buy(s, 'decor', 'pared-crema', T0).ok, false, 'la inicial no se compra');
   // Diario de decoración: máximo una entrada al día aunque se cambie más.
   assert.equal(L.buy(s, 'decor', 'luz-guirnalda', T0).ok, true);
-  assert.equal(L.applyDecor(s, 'luz', 'luz-guirnalda', T0).ok, true);
+  assert.equal(L.placeDecor(s, 'luz-guirnalda', T0).ok, true);
   assert.equal(s.diary.filter(d => d.kind === 'decor').length, 1);
 });
-check('tema: lote con descuento, una sola compra y sin monedas no cobra', () => {
+check('colocación libre: poner, arrastrar con clamp, frente/atrás, espejo, tamaño y retirar', () => {
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  s.coins = 999; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  assert.equal(L.placeDecor(s, 'planta-flores', T0).ok, false, 'sin inventario no se pone');
+  L.buy(s, 'decor', 'planta-flores', T0); L.buy(s, 'decor', 'planta-flores', T0);
+  const total = () => L.ownedCount(s, 'planta-flores');
+  assert.equal(total(), 2);
+  const puesta = L.placeDecor(s, 'planta-flores', T0);
+  assert.equal(puesta.ok, true);
+  assert.equal(L.inventoryCount(s, 'planta-flores'), 1);
+  assert.equal(L.placedCount(s, 'planta-flores'), 1);
+  assert.equal(total(), 2, 'invariante: inventario + colocadas');
+  const uid = puesta.placed.uid;
+  // Arrastrar fuera de la habitación: el centro se limita según tamaño.
+  const movida = L.movePlaced(s, uid, 500, -500, T0).placed;
+  const limite = L.PLACED_SIZES[movida.size];
+  assert.equal(movida.x, 100 - limite.halfX);
+  assert.equal(movida.y, limite.halfY);
+  L.movePlaced(s, uid, -500, 500, T0);
+  assert.equal(puesta.placed.x, limite.halfX);
+  assert.equal(puesta.placed.y, 100 - limite.halfY);
+  // Tamaño grande reclampa la posición.
+  L.movePlaced(s, uid, 95, 95, T0);
+  const grande = L.resizePlaced(s, uid, 'grande').placed;
+  assert.equal(grande.x, 100 - L.PLACED_SIZES.grande.halfX);
+  assert.equal(grande.y, 100 - L.PLACED_SIZES.grande.halfY);
+  assert.equal(L.resizePlaced(s, uid, 'enorme').ok, false);
+  // Espejo.
+  assert.equal(L.flipPlaced(s, uid).placed.flip, true);
+  assert.equal(L.flipPlaced(s, uid).placed.flip, false);
+  // Frente y atrás reordenan z sin duplicar.
+  L.bringToFront(s, uid);
+  assert.equal(Math.max(...s.home.placed.map(o => o.z)), puesta.placed.z);
+  L.sendToBack(s, uid);
+  assert.equal(puesta.placed.z, 1);
+  assert.deepEqual(s.home.placed.map(o => o.z).sort((a, b) => a - b),
+    s.home.placed.map((_, i) => i + 1), 'z sin huecos ni duplicados');
+  // Vender puesta no: primero retirar al inventario.
+  assert.equal(L.sell(s, 'decor', 'planta-flores', T0).ok, true, 'vende la del inventario');
+  assert.equal(total(), 1);
+  assert.equal(L.sell(s, 'decor', 'planta-flores', T0).ok, false, 'la puesta no se vende');
+  assert.equal(L.removePlaced(s, uid, T0).ok, true);
+  assert.equal(L.inventoryCount(s, 'planta-flores'), 1);
+  assert.equal(total(), 1, 'retirar no pierde ni duplica');
+  assert.equal(L.removePlaced(s, uid, T0).ok, false);
+  // Tope de objetos colocados con aviso amable.
+  s.home.inventory['planta-helecho'] = 30;
+  let ultimo;
+  for (let i = 0; i < 30; i++) ultimo = L.placeDecor(s, 'planta-helecho', T0);
+  assert.equal(s.home.placed.length, L.MAX_PLACED);
+  assert.equal(ultimo.ok, false);
+  assert.ok(ultimo.msgs[0].includes(String(L.MAX_PLACED)));
+  assert.equal(L.ownedCount(s, 'planta-helecho'), 30, 'el tope no pierde unidades');
+});
+check('tema: lote al inventario con descuento y colocar el conjunto', () => {
   const s = L.createState('Pipo', 'cielo', T0); hatchFully(s, T0);
   s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
   s.achievements.push('primera-decoracion'); // aislar el precio del lote
@@ -204,38 +281,69 @@ check('tema: lote con descuento, una sola compra y sin monedas no cobra', () => 
   const sum = missing.reduce((acc, id) => acc + L.decorItem(id).price, 0);
   assert.equal(L.themePrice(s, 'rincon-sereno'), Math.round(sum * 0.8), '20% de descuento');
   s.coins = 10;
-  const ownedBefore = s.home.owned.slice(), slotsBefore = { ...s.home.slots };
-  assert.equal(L.applyTheme(s, 'rincon-sereno', T0).ok, false);
+  const homeBefore = JSON.stringify(s.home);
+  assert.equal(L.buyTheme(s, 'rincon-sereno', T0).ok, false);
   assert.equal(s.coins, 10, 'sin monedas no cobra nada');
-  assert.deepEqual(s.home.owned, ownedBefore);
-  assert.deepEqual(s.home.slots, slotsBefore);
+  assert.equal(JSON.stringify(s.home), homeBefore, 'sin monedas no toca la casa');
   s.coins = 1000;
   const price = L.themePrice(s, 'rincon-sereno');
-  assert.equal(L.applyTheme(s, 'rincon-sereno', T0).ok, true);
+  const placedBefore = JSON.stringify(s.home.placed);
+  assert.equal(L.buyTheme(s, 'rincon-sereno', T0).ok, true);
   assert.equal(s.coins, 1000 - price);
-  const theme = D.THEMES.find(t => t.id === 'rincon-sereno');
-  assert.deepEqual(s.home.slots, theme.slots);
+  assert.equal(JSON.stringify(s.home.placed), placedBefore, 'comprar el lote no coloca nada');
+  for (const id of missing) assert.ok(L.inventoryCount(s, id) >= 1, 'al inventario: ' + id);
   assert.equal(L.themeMissing(s, 'rincon-sereno').length, 0);
   assert.equal(L.themePrice(s, 'rincon-sereno'), 0);
   const coins = s.coins;
-  assert.equal(L.applyTheme(s, 'rincon-sereno', T0).ok, true);
-  assert.equal(s.coins, coins, 'reaplicar el tema no vuelve a cobrar');
-  assert.equal(L.applyTheme(s, 'no-existe', T0).ok, false);
+  assert.equal(L.buyTheme(s, 'rincon-sereno', T0).ok, true);
+  assert.equal(s.coins, coins, 'recomprar el lote no vuelve a cobrar');
+  // Colocar el conjunto pide confirmar si había algo puesto.
+  const totalsBefore = Object.fromEntries(D.DECOR.map(d => [d.id, L.ownedCount(s, d.id)]));
+  const sinConfirmar = L.placeTheme(s, 'rincon-sereno', T0);
+  assert.equal(sinConfirmar.ok, false); assert.equal(sinConfirmar.needsConfirm, true);
+  assert.equal(JSON.stringify(s.home.placed), placedBefore, 'sin confirmar no cambia nada');
+  assert.equal(L.placeTheme(s, 'rincon-sereno', T0, { confirmReplace: true }).ok, true);
+  const theme = D.THEMES.find(t => t.id === 'rincon-sereno');
+  for (const slot of L.BACKGROUND_SLOTS) assert.equal(s.home.slots[slot], theme.slots[slot]);
+  assert.deepEqual(s.home.placed.map(o => o.decorId).sort(),
+    L.FREE_SLOTS.map(slot => theme.slots[slot]).sort(), 'conjunto colocado en preset');
+  for (const d of D.DECOR)
+    assert.equal(L.ownedCount(s, d.id), totalsBefore[d.id], 'sin perder ni duplicar: ' + d.id);
+  assert.equal(L.placeTheme(s, 'rincon-sereno', T0).changed, false, 'ya colocado: no revuelve');
+  assert.equal(L.buyTheme(s, 'no-existe', T0).ok, false);
+  assert.equal(L.placeTheme(s, 'no-existe', T0).ok, false);
 });
-check('ambientes: guardar, cambiar y cargar', () => {
+check('ambientes: guardar, cargar sin duplicar ni perder y faltantes', () => {
   const s = L.createState('Pipo', 'rosa', T0); hatchFully(s, T0);
-  s.coins = 500; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  s.coins = 999; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
   assert.equal(L.loadAmbient(s, 1, T0).ok, false, 'cargar un ambiente vacío falla amable');
-  assert.equal(L.buy(s, 'decor', 'alfombra-olas', T0).ok, true);
-  assert.equal(L.applyDecor(s, 'alfombra', 'alfombra-olas', T0).ok, true);
+  L.buy(s, 'decor', 'alfombra-olas', T0);
+  const puesta = L.placeDecor(s, 'alfombra-olas', T0).placed;
+  L.movePlaced(s, puesta.uid, 30, 80, T0);
   assert.equal(L.saveAmbient(s, 2, T0).ok, true);
   assert.equal(s.home.activeAmbient, 2);
-  assert.equal(L.applyDecor(s, 'alfombra', 'alfombra-lana', T0).ok, true);
+  assert.equal(s.home.ambients[2].placed.length, 6, 'guarda fondo y colocaciones completas');
+  // Cambiar la habitación: retirar la alfombra y poner otra cosa.
+  L.removePlaced(s, puesta.uid, T0);
   assert.equal(s.home.activeAmbient, null, 'cambio manual: ya no es el ambiente guardado');
+  const totals = Object.fromEntries(D.DECOR.map(d => [d.id, L.ownedCount(s, d.id)]));
   const loaded = L.loadAmbient(s, 2, T0);
-  assert.equal(loaded.ok, true); assert.equal(loaded.changed, true);
-  assert.equal(s.home.slots.alfombra, 'alfombra-olas', 'cargar recupera lo guardado');
+  assert.equal(loaded.ok, true); assert.equal(loaded.missing.length, 0);
+  const recuperada = s.home.placed.find(o => o.decorId === 'alfombra-olas');
+  assert.ok(recuperada && recuperada.x === 30 && recuperada.y === 80,
+    'cargar recupera posición y objeto');
+  for (const d of D.DECOR)
+    assert.equal(L.ownedCount(s, d.id), totals[d.id], 'sin duplicar ni perder: ' + d.id);
   assert.equal(s.home.activeAmbient, 2);
+  // Si falta una pieza del ambiente, coloca lo que puede y avisa.
+  L.removePlaced(s, recuperada.uid, T0);
+  assert.equal(L.sell(s, 'decor', 'alfombra-olas', T0).ok, true);
+  const parcial = L.loadAmbient(s, 2, T0);
+  assert.equal(parcial.ok, true);
+  assert.deepEqual(parcial.missing, ['alfombra-olas']);
+  assert.ok(parcial.msgs.join(' ').includes('Alfombra de olas'), 'avisa de lo que falta');
+  assert.equal(s.home.placed.length, 5, 'coloca el resto del ambiente');
+  assert.equal(L.ownedCount(s, 'alfombra-olas'), 0, 'no inventa la pieza que falta');
   assert.equal(L.saveAmbient(s, 3, T0).ok, false);
 });
 check('carcasa: comprar patrón y pegatina, aplicar y ocultar', () => {
@@ -341,35 +449,77 @@ check('libro de visitas y diario sin spam', () => {
   assert.equal(s.social.guestbook.length, 30, 'libro con máximo 30');
   assert.equal(L.receiveGesture(s, { nickname: '', gesture: 'caress' }, T0).ok, false);
 });
-check('migración B1: partida antigua e ids inválidos', () => {
+check('migración B1 y B1.1: partida antigua, huecos e ids inválidos', () => {
   const old = L.normalize({ schema: 1, coins: 777, pet: { name: 'Viejo', color: 'sol', hatched: true } }, T0);
   assert.equal(old.coins, 777, 'conserva las monedas');
   assert.equal(old.pet.name, 'Viejo', 'conserva la mascota');
   assert.equal(old.home.slots.pared, 'pared-crema');
-  assert.equal(old.home.owned.length, 8, 'las 8 piezas iniciales');
+  assert.equal(old.home.placed.length, 5, 'anterior a B1: rincón inicial puesto');
+  assert.equal(L.ownedCount(old, 'mueble-banquito'), 1);
   assert.deepEqual(old.home.ambients, [null, null, null]);
   assert.equal(old.shell.color, 'menta'); assert.equal(old.shell.pattern, 'liso');
   assert.equal(old.shell.visible, true);
   assert.ok(L.isValidFriendCode(old.social.friendCode), 'gana un código de amigo');
   assert.deepEqual(old.social.guestbook, []);
+  assert.deepEqual(old.social.inbox, []);
   const snap = L.publicSnapshot(old);
   assert.equal(snap.friendCode, old.social.friendCode);
   assert.equal(snap.home.slots.ventana, 'ventana-sol');
+  assert.equal(snap.home.placed.length, 5, 'la foto pública lleva las colocaciones');
   assert.equal(snap.shell.pattern, 'liso');
+  // Partida B1 con huecos: lo puesto se convierte en instancias preset y
+  // lo poseído sin poner va al inventario, sin perder nada.
+  const b1 = L.normalize({ schema: 1, pet: { name: 'DeB1', color: 'sol', hatched: true },
+    home: { slots: { pared: 'pared-menta', suelo: 'suelo-terracota', ventana: 'ventana-sol',
+        mueble: 'mueble-sillon', luz: 'luz-guirnalda', planta: 'planta-brote',
+        cuadro: 'cuadro-hoja', alfombra: 'alfombra-olas' },
+      owned: ['pared-crema', 'pared-menta', 'suelo-madera', 'suelo-terracota', 'ventana-sol',
+        'mueble-banquito', 'mueble-sillon', 'luz-velita', 'luz-guirnalda', 'planta-brote',
+        'planta-flores', 'cuadro-hoja', 'cuadro-sol', 'alfombra-lana', 'alfombra-olas'],
+      ambients: [{ name: 'Ambiente 1', slots: { pared: 'pared-crema', suelo: 'suelo-madera',
+        ventana: 'ventana-sol', mueble: 'mueble-banquito', luz: 'luz-velita',
+        planta: 'planta-brote', cuadro: 'cuadro-hoja', alfombra: 'alfombra-lana' } }, null, null],
+      activeAmbient: 0 } }, T0);
+  assert.deepEqual(b1.home.slots, { pared: 'pared-menta', suelo: 'suelo-terracota', ventana: 'ventana-sol' },
+    'fondo intacto');
+  assert.deepEqual(b1.home.placed.map(o => o.decorId).sort(),
+    ['alfombra-olas', 'cuadro-hoja', 'luz-guirnalda', 'mueble-sillon', 'planta-brote'],
+    'lo puesto en huecos pasa a colocación libre');
+  for (const o of b1.home.placed) {
+    const clamped = L.clampPlaced(o.x, o.y, o.size);
+    assert.deepEqual({ x: o.x, y: o.y }, clamped, 'posición preset dentro: ' + o.decorId);
+  }
+  for (const id of ['mueble-banquito', 'luz-velita', 'planta-flores', 'cuadro-sol', 'alfombra-lana'])
+    assert.equal(L.inventoryCount(b1, id), 1, 'poseída sin poner al inventario: ' + id);
+  for (const id of ['pared-crema', 'pared-menta', 'suelo-madera', 'suelo-terracota', 'ventana-sol'])
+    assert.equal(L.inventoryCount(b1, id), 1, 'fondo poseído en inventario: ' + id);
+  assert.equal(b1.home.ambients[0].placed.length, 5, 'ambiente B1 convertido');
+  assert.equal(b1.home.activeAmbient, 0);
+  // Ids inválidos y datos sucios en formato nuevo.
   const dirty = L.normalize({ schema: 1, pet: { name: 'Raro', color: 'sol', hatched: true },
-    home: { slots: { pared: 'no-existe', suelo: 'pared-menta', luz: 'luz-guirnalda' },
-      owned: ['no-existe', 'pared-menta'],
-      ambients: [{ name: 'Ambiente 1', slots: { pared: 'fantasma' } }, null, 'basura'],
+    home: { slots: { pared: 'no-existe', suelo: 'pared-menta', ventana: 'ventana-aurora' },
+      inventory: { 'no-existe': 3, 'planta-flores': 2, 'pared-menta': 1, 'luz-velita': -2 },
+      placed: [{ uid: 'obj-9', decorId: 'mueble-sillon', x: 500, y: -50, z: 7, flip: true, size: 'grande' },
+        { uid: 'obj-9', decorId: 'inventado', x: 10, y: 10, z: 1 },
+        { decorId: 'pared-menta', x: 10, y: 10, z: 2 }],
+      ambients: [{ name: 'Ambiente 1', slots: { pared: 'fantasma' }, placed: [] }, null, 'basura'],
       activeAmbient: 2 },
     shell: { color: 'inventado', pattern: 'hojas', sticker: 'pegatina-luna',
       ownedPatterns: ['inventado'], ownedStickers: ['inventada'] },
     social: { friendCode: 'cas-7k2p', favorites: ['demo-luna', 'demo-luna', 42],
+      inbox: [{ id: 'regalo-x', fromName: 'Luna', kind: 'decor', itemId: 'planta-helecho', phraseId: 'frase-carino' },
+        { id: 'regalo-malo', kind: 'decor', itemId: 'inventado' }],
       guestbook: Array.from({ length: 40 }, (_, i) => ({ at: T0, nickname: 'V' + i, gesture: 'caress' })) } }, T0);
   assert.equal(dirty.home.slots.pared, 'pared-crema', 'id inválido vuelve a la inicial');
   assert.equal(dirty.home.slots.suelo, 'suelo-madera', 'pieza de otro hueco vuelve a la inicial');
-  assert.equal(dirty.home.slots.luz, 'luz-guirnalda', 'lo válido se conserva');
-  assert.ok(dirty.home.owned.includes('pared-menta') && dirty.home.owned.includes('luz-guirnalda'));
-  assert.ok(!dirty.home.owned.includes('no-existe'));
+  assert.equal(dirty.home.slots.ventana, 'ventana-sol',
+    'fondo puesto sin poseer vuelve a la inicial, sin inventar unidades');
+  assert.equal(L.inventoryCount(dirty, 'planta-flores'), 2, 'cantidades conservadas');
+  assert.equal(dirty.home.inventory['no-existe'], undefined);
+  assert.equal(dirty.home.placed.length, 1, 'solo colocadas válidas');
+  assert.equal(dirty.home.placed[0].x, 100 - L.PLACED_SIZES.grande.halfX, 'posición limitada');
+  assert.equal(dirty.home.placed[0].flip, true);
+  assert.ok(dirty.home.nextUid > 9, 'nextUid por encima de los uids existentes');
   assert.equal(dirty.home.ambients[0].slots.pared, 'pared-crema');
   assert.equal(dirty.home.ambients[2], null);
   assert.equal(dirty.home.activeAmbient, null, 'ambiente activo vacío se sanea');
@@ -378,6 +528,7 @@ check('migración B1: partida antigua e ids inválidos', () => {
   assert.equal(dirty.shell.sticker, null, 'pegatina no tenida se quita');
   assert.equal(dirty.social.friendCode, 'CAS-7K2P', 'conserva y normaliza su código');
   assert.deepEqual(dirty.social.favorites, ['demo-luna']);
+  assert.equal(dirty.social.inbox.length, 1, 'bandeja saneada');
   assert.equal(dirty.social.guestbook.length, 30, 'libro recortado a 30');
   assert.equal(L.normalizeFriendCode('cas7k2p'), 'CAS-7K2P');
   assert.equal(L.normalizeFriendCode(' CAS-7K2P '), 'CAS-7K2P');
@@ -385,12 +536,345 @@ check('migración B1: partida antigua e ids inválidos', () => {
   assert.equal(L.isValidFriendCode('CAS-7K2P'), true);
   assert.equal(L.isValidFriendCode('cas-7k2p'), false);
 });
+check('regalos de verdad: enviar, topes, bloqueo, comprar para regalar y aceptar', () => {
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  s.coins = 999; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  s.missions.list = [{ id: 'visita', tag: 'visit', name: 'Visita a otro cascarín', target: 1, reward: 16, progress: 0, claimed: false }];
+  L.buy(s, 'decor', 'planta-flores', T0);
+  const frase = D.GIFT_PHRASES[0].id;
+  // Sin frase válida o con la pieza puesta no sale.
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-luna', kind: 'decor', itemId: 'planta-flores', phraseId: 'libre' }, T0).ok, false);
+  const puesta = L.placeDecor(s, 'planta-flores', T0).placed;
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-luna', kind: 'decor', itemId: 'planta-flores', phraseId: frase }, T0).ok, false,
+    'puesta no se regala: primero al inventario');
+  L.removePlaced(s, puesta.uid, T0);
+  const enviado = L.sendRealGift(s, { targetId: 'demo-luna', targetName: 'Luna', kind: 'decor', itemId: 'planta-flores', phraseId: frase }, T0);
+  assert.equal(enviado.ok, true);
+  assert.equal(L.ownedCount(s, 'planta-flores'), 0, 'pierde la unidad regalada');
+  assert.equal(s.missions.list[0].progress, 1, 'regalar cuenta para la misión de visita una vez');
+  // 1 por amigo y día.
+  s.inventory.seeds.lechuga = 5;
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-luna', kind: 'semilla', itemId: 'lechuga', phraseId: frase }, T0).ok, false);
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-bruno', kind: 'semilla', itemId: 'lechuga', phraseId: frase }, T0).ok, true);
+  assert.equal(s.inventory.seeds.lechuga, 4);
+  // Comida y tercer regalo; el cuarto choca con el tope diario.
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-kira', kind: 'comida', itemId: 'food', phraseId: frase }, T0).ok, true);
+  const coins = s.coins;
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-teo', kind: 'decor', itemId: 'luz-guirnalda', phraseId: frase, buy: true }, T0).ok, false,
+    'tope de 3 regalos al día, también comprando para regalar');
+  assert.equal(s.coins, coins, 'el tope no cobra');
+  // Al día siguiente, comprar para regalar paga y no toca el inventario.
+  const manana = T0 + 24 * 3600e3;
+  const antes = L.ownedCount(s, 'luz-guirnalda');
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-teo', kind: 'decor', itemId: 'luz-guirnalda', phraseId: frase, buy: true }, manana).ok, true);
+  assert.equal(s.coins, coins - L.decorItem('luz-guirnalda').price);
+  assert.equal(L.ownedCount(s, 'luz-guirnalda'), antes, 'comprar para regalar no entra en tu inventario');
+  // Bloquear impide regalar y recibir.
+  L.blockProfile(s, 'demo-kira');
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-kira', kind: 'semilla', itemId: 'lechuga', phraseId: frase }, manana).ok, false);
+  assert.equal(L.receiveRealGift(s, { id: 'regalo-bloqueado', fromId: 'demo-kira', fromName: 'Kira', kind: 'comida', itemId: 'food', phraseId: frase }, manana).ok, false);
+  assert.equal(s.social.inbox.length, 0);
+  // Recibir y aceptar: entra en el inventario y no se suma dos veces.
+  const recibido = L.receiveRealGift(s, { id: 'regalo-1', fromId: 'demo-luna', fromName: 'Luna', kind: 'decor', itemId: 'planta-helecho', phraseId: frase }, manana);
+  assert.equal(recibido.ok, true);
+  assert.equal(L.receiveRealGift(s, { id: 'regalo-1', fromId: 'demo-luna', fromName: 'Luna', kind: 'decor', itemId: 'planta-helecho', phraseId: frase }, manana).ok, false,
+    'el mismo regalo no entra dos veces en la bandeja');
+  assert.equal(s.social.guestbook[0].gesture, 'gift-real', 'queda en el libro de visitas');
+  assert.equal(L.acceptGift(s, 'regalo-1', manana).ok, true);
+  assert.equal(L.inventoryCount(s, 'planta-helecho'), 1, 'aceptar entra en el inventario de Casa');
+  assert.equal(L.acceptGift(s, 'regalo-1', manana).ok, false, 'aceptar dos veces no suma dos veces');
+  assert.equal(L.inventoryCount(s, 'planta-helecho'), 1);
+  // Semilla y comida aceptadas van a su sitio.
+  L.receiveRealGift(s, { id: 'regalo-2', fromName: 'Bruno', kind: 'semilla', itemId: 'tomate', phraseId: frase }, manana);
+  L.acceptGift(s, 'regalo-2', manana);
+  assert.equal(s.inventory.seeds.tomate, 1);
+  L.receiveRealGift(s, { id: 'regalo-3', fromName: 'Teo', kind: 'comida', itemId: 'ensalada', phraseId: frase }, manana);
+  L.acceptGift(s, 'regalo-3', manana);
+  assert.equal(s.inventory.dishes.ensalada, 1);
+  assert.ok(s.diary.filter(d => d.kind === 'gift-sent').length <= 2, 'diario sin spam de regalos');
+});
+check('ayudas de visita: 4 acciones, 1 al día por anfitrión y recompensa solo 3', () => {
+  const s = L.createState('Pipo', 'uva', T0); hatchFully(s, T0);
+  s.coins = 100; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  s.achievements.push('visitas-5');
+  const kinds = ['regar', 'snack', 'ordenar', 'jugar'];
+  kinds.forEach((kind, i) => {
+    const r = L.helpNeighbor(s, 'vecino-' + i, kind, T0);
+    assert.equal(r.ok, true, kind);
+    assert.equal(r.rewarded, i < 3, 'recompensa solo en las 3 primeras: ' + kind);
+  });
+  assert.equal(s.coins, 124, '+8 monedas en cada una de las 3 primeras ayudas');
+  assert.equal(L.helpNeighbor(s, 'vecino-0', 'jugar', T0).ok, false, '1 ayuda al día por anfitrión');
+  assert.equal(L.helpNeighbor(s, 'vecino-9', 'inventada', T0).ok, false);
+  L.blockProfile(s, 'vecino-8');
+  assert.equal(L.helpNeighbor(s, 'vecino-8', 'regar', T0).ok, false, 'bloqueado: sin ayudas');
+  // Efecto cuando te ayudan a ti: regar acelera el huerto como el riego propio.
+  L.plant(s, 0, 'lechuga', T0);
+  const ayuda = L.receiveHelp(s, { nickname: 'Luna', kind: 'regar' }, T0);
+  assert.equal(ayuda.ok, true);
+  assert.ok(s.garden[0].wateredUntil > T0, 'su riego acelera tus cultivos');
+  assert.equal(s.social.guestbook[0].gesture, 'help-regar');
+  assert.equal(L.receiveHelp(s, { nickname: 'Luna', kind: 'regar' }, T0).ok, false,
+    'la misma ayuda el mismo día no se duplica');
+  s.pet.stats.joy = 50;
+  const joy = s.pet.stats.joy;
+  assert.equal(L.receiveHelp(s, { nickname: 'Bruno', kind: 'jugar' }, T0).ok, true);
+  assert.ok(s.pet.stats.joy > joy, 'jugar un rato alegra a tu cascarín');
+});
+check('modo local: regalo de ejemplo en la bandeja sin spam', () => {
+  const s = L.createState('Pipo', 'coral', T0); hatchFully(s, T0);
+  const primero = L.maybeDemoGift(s, T0);
+  assert.equal(primero.ok, true, 'al abrir Visitas llega un regalo de ejemplo');
+  assert.equal(s.social.inbox.length, 1);
+  assert.equal(L.maybeDemoGift(s, T0).ok, false, 'con uno pendiente no llega otro');
+  const giftId = s.social.inbox[0].id;
+  assert.equal(L.acceptGift(s, giftId, T0).ok, true);
+  assert.equal(L.maybeDemoGift(s, T0).ok, false, 'el mismo día no llega otro');
+  const manana = L.maybeDemoGift(s, T0 + 24 * 3600e3);
+  assert.equal(manana.ok, true, 'al día siguiente puede llegar otro');
+  assert.equal(s.social.inbox.length, 1);
+});
 check('misiones: nunca 2 de casa/visita el mismo día', () => {
   for (let i = 0; i < 30; i++) {
     const s = L.createState('Pipo', 'menta', T0 + i * 24 * 3600e3);
     assert.equal(s.missions.list.length, 3);
     const homeOrVisit = s.missions.list.filter(m => m.tag === 'decor' || m.tag === 'visit').length;
     assert.ok(homeOrVisit <= 1, 'día ' + i + ' con ' + homeOrVisit + ' misiones de casa/visita');
+  }
+});
+
+check('clamp de alfombra, vista antigua y foto pública con inventario', () => {
+  // La alfombra es más ancha que el resto: su centro se limita más.
+  assert.deepEqual(L.clampPlaced(0, 100, 'grande', 'alfombra'), { x: 29, y: 86 });
+  assert.deepEqual(L.clampPlaced(100, 0, 'pequeno', 'alfombra'), { x: 85, y: 8 });
+  assert.deepEqual(L.clampPlaced(0, 100, 'grande', 'mueble'), { x: 17, y: 83 });
+  assert.deepEqual(L.clampPlaced(0, 100, 'grande'), { x: 17, y: 83 }, 'sin tipo, margen normal');
+  // Casa antigua B1 (8 huecos, sin placed ni inventory) para pintar visita.
+  const vista = L.homeView({ slots: { pared: 'pared-menta', suelo: 'suelo-madera',
+    ventana: 'ventana-sol', mueble: 'mueble-sillon', luz: 'luz-guirnalda',
+    planta: 'planta-flores', cuadro: 'cuadro-sol', alfombra: 'alfombra-olas' } });
+  assert.equal(vista.slots.pared, 'pared-menta');
+  assert.equal(vista.placed.length, 5, 'las libres de los huecos van a preset');
+  assert.deepEqual(vista.inventory, {}, 'sin inventario en el formato antiguo');
+  for (const o of vista.placed) {
+    const slot = L.decorItem(o.decorId).slot;
+    assert.deepEqual({ x: o.x, y: o.y }, L.clampPlaced(o.x, o.y, o.size, slot),
+      'dentro de la habitación: ' + o.decorId);
+  }
+  // Foto pública: fondo + colocadas + inventario, favorito sin spoiler.
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  s.favorite = { id: 'batido', discovered: false };
+  const snap = L.publicSnapshot(s);
+  assert.equal(snap.home.placed.length, 5);
+  assert.equal(snap.home.inventory['pared-crema'], 1, 'la foto lleva el inventario');
+  assert.equal(snap.favoriteSnack, null, 'favorito sin descubrir no se enseña');
+  s.favorite.discovered = true;
+  assert.equal(L.publicSnapshot(s).favoriteSnack, 'Batido de fresa');
+});
+check('migración con cantidades raras e ids inválidos no rompe ni inventa', () => {
+  const s = L.normalize({ schema: 1, coins: -50,
+    pet: { name: 42, color: 'inventado', hatched: true, xp: 'mucho',
+      stats: { hunger: 500, joy: -3 }, accessory: 'corona', poops: 99 },
+    inventory: { food: 'x', sweet: 2.9, seeds: { lechuga: -3, inventada: 5, tomate: 4 },
+      ingredients: 'basura', dishes: { ensalada: 2, inventado: 9 },
+      specials: null, accessories: ['gorra', 'inventado', 'gorra'] },
+    garden: 'basura',
+    diary: [{ at: 'ayer', text: 'mal' }, { at: T0, text: 'bien' }, 'basura'],
+    shop: { date: L.dayKey(T0), special: 'inventado', stock: { 'seed:lechuga': 3, 'seed:mal': 2 } },
+    profile: { nickname: 123, isPublic: 'sí' } }, T0);
+  assert.equal(s.coins, 0);
+  assert.equal(s.pet.name, 'Pipo'); assert.equal(s.pet.color, 'menta');
+  assert.equal(s.pet.stats.hunger, 100); assert.equal(s.pet.stats.joy, 0);
+  assert.equal(s.pet.poops, 4);
+  assert.equal(s.pet.accessory, null, 'accesorio no tenido, fuera');
+  assert.equal(s.inventory.food, 0); assert.equal(s.inventory.sweet, 2);
+  assert.deepEqual(s.inventory.seeds, { tomate: 4 });
+  assert.deepEqual(s.inventory.dishes, { ensalada: 2 });
+  assert.deepEqual(s.inventory.accessories, ['gorra']);
+  assert.equal(s.garden.length, 6, 'huerto reparado');
+  assert.equal(s.diary.length, 1); assert.equal(s.diary[0].text, 'bien');
+  assert.ok(D.SPECIALS.some(x => x.id === s.shop.special), 'especial válido');
+  assert.deepEqual(s.shop.stock, { 'seed:lechuga': 3 });
+  assert.equal(s.profile.nickname, '');
+  L.applyTime(s, T0 + 3600e3); // no debe romper
+  // Vender o equipar ids inválidos o no tenidos: aviso amable, sin romper.
+  for (const [kind, id] of [['basic', 'nope'], ['seed', 'nope'], ['ingredient', 'nope'],
+      ['dish', 'nope'], ['special', 'nope'], ['accessory', 'nope'], ['decor', 'nope']])
+    assert.equal(L.sell(s, kind, id, T0).ok, false, kind + '/' + id);
+  assert.equal(L.equip(s, 'corona').ok, false, 'no se equipa lo que no se tiene');
+  assert.equal(L.equip(s, 'gorra').ok, true);
+});
+check('comprar para regalar también semilla y comida, como el servidor', () => {
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  s.coins = 100; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  const frase = D.GIFT_PHRASES[0].id;
+  assert.equal(L.giftBuyPrice('semilla', 'lechuga'), D.CROPS.lechuga.seedPrice);
+  assert.equal(L.giftBuyPrice('comida', 'galleta'), 16);
+  assert.equal(L.giftBuyPrice('comida', 'ensalada'), null, 'el plato cocinado no se compra');
+  assert.equal(L.giftBuyPrice('decor', 'pared-crema'), null, 'la inicial no se compra ni se regala');
+  const seeds = s.inventory.seeds.lechuga;
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-luna', kind: 'semilla',
+    itemId: 'lechuga', phraseId: frase, buy: true }, T0).ok, true);
+  assert.equal(s.coins, 100 - D.CROPS.lechuga.seedPrice);
+  assert.equal(s.inventory.seeds.lechuga, seeds, 'comprar para regalar no toca tu inventario');
+  assert.equal(L.sendRealGift(s, { targetId: 'demo-bruno', kind: 'comida',
+    itemId: 'ensalada', phraseId: frase, buy: true }, T0).ok, false,
+    'plato cocinado comprado: no');
+  assert.equal(s.coins, 100 - D.CROPS.lechuga.seedPrice, 'sin cobro si no sale');
+});
+check('registro remoto: ni doble cobro ni doble suma', () => {
+  const frase = D.GIFT_PHRASES[0].id;
+  const prepara = () => {
+    const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+    s.coins = 100;
+    s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+    s.achievements.push('visitas-5');
+    return s;
+  };
+  // Enviar: el servidor descuenta en la partida guardada; al adoptarla y
+  // registrar lo social, la unidad no se descuenta otra vez.
+  let s = prepara();
+  s.home.inventory['planta-flores'] = 1;
+  let partida = JSON.parse(JSON.stringify(s));
+  delete partida.home.inventory['planta-flores']; // descuento del servidor
+  s = L.normalize(partida, T0);
+  const enviado = L.recordRemoteGiftSent(s, { targetId: 'amigo-1', targetName: 'Luna',
+    kind: 'decor', itemId: 'planta-flores', phraseId: frase }, T0);
+  assert.equal(enviado.ok, true);
+  assert.equal(L.ownedCount(s, 'planta-flores'), 0, 'una sola unidad descontada');
+  assert.equal(s.coins, 100, 'sin cobro local extra');
+  assert.equal(s.counters.giftsSent, 1);
+  assert.equal(L.recordRemoteGiftSent(s, { targetId: 'amigo-1', kind: 'decor',
+    itemId: 'planta-flores', phraseId: frase }, T0).duplicate, true);
+  assert.equal(s.counters.giftsSent, 1, 'registrar dos veces no duplica contadores');
+  // Aceptar: el servidor suma en la partida guardada; registrar solo
+  // quita de la bandeja y cuenta, sin sumar otra vez.
+  s = prepara();
+  L.receiveRealGift(s, { id: '7', fromId: 'amigo-1', fromName: 'Luna',
+    kind: 'decor', itemId: 'planta-helecho', phraseId: frase }, T0);
+  partida = JSON.parse(JSON.stringify(s));
+  partida.home.inventory['planta-helecho'] = 1; // suma del servidor
+  s = L.normalize(partida, T0);
+  const gift = s.social.inbox.find(g => g.id === '7');
+  assert.equal(L.recordRemoteGiftAccepted(s, gift, T0).ok, true);
+  assert.equal(L.inventoryCount(s, 'planta-helecho'), 1, 'una sola unidad sumada');
+  assert.equal(s.social.inbox.length, 0, 'fuera de la bandeja');
+  assert.equal(L.recordRemoteGiftAccepted(s, gift, T0).duplicate, true);
+  assert.equal(L.inventoryCount(s, 'planta-helecho'), 1);
+  assert.equal(s.counters.giftsReceived, 1);
+  // Ayudar con recompensa: las 8 monedas ya vienen en la partida
+  // adoptada; en local solo sube Expresión (+5) y la misión.
+  s = prepara();
+  partida = JSON.parse(JSON.stringify(s));
+  partida.coins = 108; // recompensa del servidor
+  s = L.normalize(partida, T0);
+  const xpAntes = s.skills.expresion.xp;
+  const ayuda = L.recordRemoteHelp(s, 'amigo-1', 'regar', true, T0);
+  assert.equal(ayuda.ok, true); assert.equal(ayuda.rewarded, true);
+  assert.equal(s.coins, 108, 'las 8 monedas no se suman dos veces');
+  assert.equal(s.skills.expresion.xp, xpAntes + 5, 'Expresión local tras el ok');
+  assert.equal(L.recordRemoteHelp(s, 'amigo-1', 'regar', true, T0).duplicate, true);
+  assert.equal(s.skills.expresion.xp, xpAntes + 5, 'sin duplicar Expresión');
+  // Ayudar sin recompensa: ni monedas ni partida que adoptar.
+  const cuarta = L.recordRemoteHelp(s, 'amigo-2', 'jugar', false, T0);
+  assert.equal(cuarta.ok, true); assert.equal(cuarta.rewarded, false);
+  assert.equal(s.coins, 108);
+  assert.equal(s.skills.expresion.xp, xpAntes + 7, '+2 de Expresión sin recompensa');
+});
+check('invariante de objetos: estrés aleatorio sin duplicar ni perder', () => {
+  let seed = 123456789;
+  const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff; };
+  const pick = arr => arr[Math.floor(rnd() * arr.length)];
+  let s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  s.coins = 100000;
+  s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 365 * 24 * 3600e3 };
+  const expected = Object.fromEntries(D.DECOR.map(d => [d.id, L.ownedCount(s, d.id)]));
+  const frase = D.GIFT_PHRASES[0].id;
+  let now = T0, giftSeq = 0;
+  const checkInvariant = paso => {
+    for (const d of D.DECOR)
+      assert.equal(L.ownedCount(s, d.id), expected[d.id],
+        'paso ' + paso + ': total de ' + d.id);
+    assert.ok(s.home.placed.length <= L.MAX_PLACED, 'tope de colocadas');
+    assert.equal(new Set(s.home.placed.map(o => o.uid)).size, s.home.placed.length,
+      'uids únicos');
+    assert.deepEqual(s.home.placed.map(o => o.z).sort((a, b) => a - b),
+      s.home.placed.map((_, i) => i + 1), 'z sin huecos');
+    for (const o of s.home.placed) {
+      const slot = L.decorItem(o.decorId).slot;
+      assert.deepEqual({ x: o.x, y: o.y }, L.clampPlaced(o.x, o.y, o.size, slot),
+        'dentro de la habitación: ' + o.decorId);
+    }
+    for (const slot of L.BACKGROUND_SLOTS)
+      assert.ok(L.inventoryCount(s, s.home.slots[slot]) >= 1,
+        'el fondo puesto se posee: ' + slot);
+    for (const qty of Object.values(s.home.inventory))
+      assert.ok(Number.isInteger(qty) && qty > 0, 'cantidades sanas');
+    assert.ok(s.coins >= 0, 'monedas nunca en negativo');
+  };
+  for (let paso = 0; paso < 500; paso++) {
+    const op = Math.floor(rnd() * 12);
+    if (op === 0) { // comprar
+      const d = pick(D.DECOR.filter(x => x.price > 0));
+      if (L.buy(s, 'decor', d.id, now).ok) expected[d.id]++;
+    } else if (op === 1) { // poner
+      const ids = Object.keys(s.home.inventory)
+        .filter(id => L.FREE_SLOTS.includes(L.decorItem(id).slot));
+      if (ids.length) L.placeDecor(s, pick(ids), now);
+    } else if (op === 2 && s.home.placed.length) { // retirar
+      L.removePlaced(s, pick(s.home.placed).uid, now);
+    } else if (op === 3 && s.home.placed.length) { // mover/espejo/tamaño/z
+      const o = pick(s.home.placed);
+      L.movePlaced(s, o.uid, rnd() * 160 - 30, rnd() * 160 - 30, now);
+      if (rnd() < 0.5) L.flipPlaced(s, o.uid);
+      L.resizePlaced(s, o.uid, pick(['pequeno', 'mediano', 'grande']));
+      if (rnd() < 0.5) L.bringToFront(s, o.uid); else L.sendToBack(s, o.uid);
+    } else if (op === 4) { // fondo
+      const d = pick(D.DECOR.filter(x => L.BACKGROUND_SLOTS.includes(x.slot)));
+      L.applyDecor(s, d.slot, d.id, now);
+    } else if (op === 5) { // tema: lote y colocar
+      const theme = pick(D.THEMES);
+      const missing = L.themeMissing(s, theme.id);
+      if (L.buyTheme(s, theme.id, now).ok)
+        for (const id of missing) expected[id]++;
+      L.placeTheme(s, theme.id, now, { confirmReplace: true });
+    } else if (op === 6) { // ambientes
+      const idx = Math.floor(rnd() * 3);
+      if (rnd() < 0.5) L.saveAmbient(s, idx, now); else L.loadAmbient(s, idx, now);
+    } else if (op === 7) { // vender desde el inventario
+      const ids = Object.keys(s.home.inventory)
+        .filter(id => L.decorItem(id).price > 0);
+      if (ids.length) {
+        const id = pick(ids);
+        if (L.sell(s, 'decor', id, now).ok) expected[id]--;
+      }
+    } else if (op === 8) { // regalar desde el inventario (día nuevo)
+      now += 24 * 3600e3;
+      const ids = Object.keys(s.home.inventory)
+        .filter(id => L.decorItem(id).price > 0);
+      if (ids.length) {
+        const id = pick(ids);
+        const r = L.sendRealGift(s, { targetId: 'amigo-' + paso, kind: 'decor',
+          itemId: id, phraseId: frase }, now);
+        if (r.ok) expected[id]--;
+      }
+    } else if (op === 9) { // comprar para regalar: el total no cambia
+      now += 24 * 3600e3;
+      const d = pick(D.DECOR.filter(x => x.price > 0));
+      L.sendRealGift(s, { targetId: 'amigo-' + paso, kind: 'decor',
+        itemId: d.id, phraseId: frase, buy: true }, now);
+    } else if (op === 10) { // recibir y aceptar
+      const d = pick(D.DECOR);
+      const id = 'estres-' + (++giftSeq);
+      L.receiveRealGift(s, { id, fromName: 'Luna', kind: 'decor',
+        itemId: d.id, phraseId: frase }, now);
+      if (L.acceptGift(s, id, now).ok) expected[d.id]++;
+    } else { // recargar: normalizar no pierde ni duplica
+      s = L.normalize(JSON.parse(JSON.stringify(s)), now);
+      s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: now + 365 * 24 * 3600e3 };
+    }
+    checkInvariant(paso);
   }
 });
 console.log('\n' + passed + ' pruebas superadas.');

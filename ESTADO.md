@@ -106,12 +106,67 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   devuelven el gesto a tu libro. Integración sin duplicar: 2 misiones
   nuevas (decorar/visitar, máximo 1 de las dos al día), 2 logros y
   diario sin spam. Migración de partidas antiguas sin perder nada.
+- **Mejora B1.1 construida en cliente y lógica (21-12-2026, pedido de
+  Nahuel)**: comprar decoración va a un **inventario con cantidades**
+  (`home.inventory`) y se pone donde se quiera (**colocación libre**
+  `home.placed`: arrastrar con dedo/ratón o tocar objeto + tocar sitio,
+  frente/atrás, espejo, tamaño pequeño/mediano/grande, retirar al
+  inventario, máximo 24 puestos y centro limitado para que nada se salga
+  de la habitación). El fondo (pared/suelo/ventana) sigue por huecos.
+  Temas: comprar el lote (−20% de lo que falta) mete las piezas en el
+  inventario y «Colocar el conjunto» las pone en preset tras confirmar;
+  3 ambientes guardan fondo + colocaciones y al cargar retiran lo puesto
+  al inventario y consumen de ahí, avisando si falta alguna pieza sin
+  duplicar ni perder (invariante inventario + colocadas = total poseído).
+  Migración en `normalize()` desde los huecos B1 sin perder nada.
+  **Imágenes PNG** (`assets/decor/<id>.png` en las 20 piezas libres y
+  `assets/accesorios/<id>.png` en los 6 accesorios) con reserva a emoji
+  si falta el archivo, también en visita y postal. **Social de verdad**:
+  regalar decoración/semilla/comida desde el inventario o «Comprar para
+  regalar» en la Tienda, con frase de lista cerrada, bandeja de regalos
+  en Visitas y aceptar sin duplicar (máximo 3 enviados/día y 1 por
+  amigo/día, bloqueo corta ambos sentidos); **ayudas de visita** (regar
+  su huerto, dejarle un snack, ordenar su rincón, jugar un rato; 1 al
+  día por anfitrión y recompensa solo en las 3 primeras). Modo local
+  completo con vecinos de ejemplo y regalo de ejemplo ocasional en la
+  bandeja. Contrato cliente↔servidor reconciliado en la integración
+  final: RPC reales `enviar_regalo`, `aceptar_regalo`,
+  `bandeja_regalos` y `ayudar_en_visita`; el cliente sincroniza antes
+  de cada acción, el servidor descuenta/cobra/suma sobre la partida
+  guardada y el cliente adopta `{partida, version_partida}` sin
+  descontar ni sumar también en local (sin doble cobro ni doble suma).
 - **Git local** con historial limpio y `.gitignore` que excluye secretos
   y archivos locales. Sin repo remoto ni push todavía.
 
 ## Verificado (21-12-2026)
 
-- `node tests/logic.test.js`: **22 pruebas superadas** (las 11 anteriores
+- `node tests/logic.test.js`: **31 pruebas superadas** (B1.1: inventario
+  con cantidades y compra repetida, poner/mover con clamp —incluida la
+  alfombra, más ancha—, frente/atrás/espejo/tamaño/retirar y tope de
+  24, temas a inventario + colocar conjunto, ambientes sin duplicar ni
+  perder con faltantes, migración desde huecos B1 y con cantidades
+  raras e ids inválidos, regalar/aceptar/topes/bloqueo/comprar para
+  regalar decoración, semilla y comida, ayudas 1/día con recompensa
+  solo en 3, regalo de ejemplo local, registro remoto sin doble cobro
+  ni doble suma y estrés aleatorio de 500 operaciones del invariante
+  de objetos; más las anteriores adaptadas al modelo nuevo).
+- `node tests/remote-flow.test.js`: **8/8 pasos** ejecutando la app
+  real en jsdom contra un Supabase falso que se comporta como el SQL
+  (descuenta, cobra, suma y paga sobre la partida guardada subiendo la
+  versión): bandeja mapeada, aceptar suma una sola vez, si la RPC de
+  envío falla el estado local no se toca, enviar descuenta una sola
+  vez con los parámetros exactos, ayudar con recompensa suma 8
+  monedas una sola vez y sube Expresión, repetir el mismo día se
+  rechaza, ayudar sin recompensa no toca monedas ni versión y el
+  estado final coincide entre cliente y servidor falso.
+- `node tests/smoke-b11.js`: **10/10 pasos** en jsdom en modo local:
+  comprar dos veces → inventario «Tienes 2» → poner → arrastrar con
+  puntero → tocar-soltar → espejo/tamaño/frente → retirar → regalar a un
+  vecino desde el inventario → aceptar el regalo de ejemplo de la
+  bandeja → ayudar regando con reacción y tope → comprar para regalar
+  en la Tienda, sin inglés, sin referencias a otros juegos y sin
+  errores de consola.
+- `node tests/logic.test.js` (histórico B1): **22 pruebas superadas** (las 11 anteriores
   —eclosión, migración, cuidados/deseo, tiempo amable, tienda sin bucle,
   huerto/cocina, misiones, minijuegos, evolución, rasgos— más 11 de B1:
   datos coherentes, decoración comprar/aplicar/vender puesta, tema con
@@ -150,12 +205,13 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   pintados en un navegador real ni con el dedo.
 - **Gesto de deslizar en la serpiente** con el dedo: implementado igual que
   en el prototipo que Nahuel ya confirmó, pero no simulado aquí.
-- **Supabase/Google en vivo**: SQL sin ejecutar (revisado a mano, sin
-  Postgres disponible en el entorno), OAuth sin conectar, sincronización
-  y conflicto entre dispositivos sin probar contra un proyecto real;
-  gestos sociales, bloqueos, denuncias, código de amigo y libro de
-  visitas RPC sin probar con dos cuentas. Lista de pruebas pendientes al
-  final de `supabase/schema.sql` y en `CONTINUAR.md`.
+- **Supabase/Google en vivo**: las RPC B1.1 se probaron contra Postgres
+  real al construir el servidor y el flujo del cliente contra un
+  Supabase falso en jsdom, pero OAuth sin conectar y todo ello sin
+  probar contra un proyecto Supabase real con dos cuentas (gestos,
+  bloqueos, denuncias, código de amigo, libro de visitas y conflicto
+  entre dispositivos incluidos). Lista de pruebas pendientes al final
+  de `supabase/schema.sql` y en `CONTINUAR.md`.
 - **Cambio real de día** (stock y misiones) y crecimiento largo de cultivos
   de horas: lógica determinista por fecha y probada por pasos, no esperada
   en tiempo real.

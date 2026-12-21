@@ -6,7 +6,8 @@
     c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   let state = null, tab = 'inicio', selectedSeed = 'lechuga', neighbors = null, saveTimer = null;
   let createColor = 'menta', justHatched = false;
-  let casaSlot = 'pared', preview = null, petPhrase = 0;
+  const isRealSocial = () => { const st = S.status(); return st.configured && !!st.user; };
+  let casaSlot = 'pared', casaFilter = 'todo', selectedUid = null, preview = null, petPhrase = 0;
 
   function petSvg(pet, moodFace) {
     const c = D.COLORS.find(x => x.id === pet.color) || D.COLORS[0];
@@ -41,7 +42,8 @@
       (sick ? '<text x="140" y="128" font-size="30">🌡️</text>' : '') +
       (sleeping ? '<text x="146" y="60" font-size="30">💤</text>' : '') +
       variantMark +
-      (acc ? '<text x="100" y="42" font-size="38" text-anchor="middle">' + acc.icon + '</text>' : '') +
+      (acc ? '<text x="100" y="42" font-size="38" text-anchor="middle">' + acc.icon + '</text>' +
+        (acc.img ? '<image href="' + acc.img + '" x="73" y="-2" width="54" height="54" preserveAspectRatio="xMidYMid meet"/>' : '') : '') +
       '</g></svg>';
   }
   // Huevo original dibujado en SVG con el color elegido. Las grietas se
@@ -91,6 +93,19 @@
       '<span style="--x:' + (8 + i * 12) + '%;--d:' + (i * 0.12) + 's">' + p + '</span>').join('') + '</div>';
   }
   const decorOf = id => D.DECOR.find(d => d.id === id) || D.DECOR[0];
+  // Imagen PNG con reserva elegante: si el archivo falta, se ve el emoji
+  // en su contenedor, sin icono roto. Alt siempre en castellano.
+  function imgHtml(item, cls) {
+    const icon = item ? item.icon : '';
+    if (item && item.img) {
+      return '<span class="img-wrap ' + (cls || '') + '"><img src="' + item.img +
+        '" alt="' + esc(item.name) + '" draggable="false" loading="lazy" ' +
+        'onerror="this.parentElement.classList.add(\'img-missing\')">' +
+        '<span class="img-fallback" aria-hidden="true">' + icon + '</span></span>';
+    }
+    return '<span class="img-wrap ' + (cls || '') +
+      '"><span class="img-fallback always" aria-hidden="true">' + icon + '</span></span>';
+  }
   function shellFrameHtml(inner, shell) {
     const sh = shell || { visible: true, color: 'menta', pattern: 'liso', sticker: null };
     const col = D.SHELL_COLORS.find(c => c.id === sh.color) || D.SHELL_COLORS[0];
@@ -101,24 +116,37 @@
       (sticker ? '<span class="shell-sticker" aria-hidden="true">' + sticker.icon + '</span>' : '') +
       '<div class="shell-buttons" aria-hidden="true"><span>●</span><span>●</span><span>●</span></div></div>';
   }
-  // Rincón-casa decorado por huecos, con el cascarín anfitrión presente.
-  function roomHtml(pet, moodFace, bubbleText, slots, opts) {
+  // Habitación: fondo por huecos (pared/suelo/ventana) y objetos libres
+  // colocados donde quiso su dueño, con el cascarín anfitrión presente.
+  function roomHtml(pet, moodFace, bubbleText, home, opts) {
     opts = opts || {};
-    const s = slots || {};
-    const wall = decorOf(s.pared), floor = decorOf(s.suelo), win = decorOf(s.ventana);
-    const slotIcon = slot => {
-      const d = decorOf(s[slot]);
-      return '<span class="room-slot slot-' + slot + '" title="' + esc(d.name) +
-        '" aria-hidden="true">' + d.icon + '</span>';
-    };
+    const view = L.homeView(home || {});
+    const wall = decorOf(view.slots.pared), floor = decorOf(view.slots.suelo),
+      win = decorOf(view.slots.ventana);
     const vars = '--wall-a:' + (wall.look.a || '#fff6dd') + ';--wall-b:' + (wall.look.b || '#ffe3c2') +
       ';--floor-a:' + (floor.look.a || '#eec39a') + ';--floor-b:' + (floor.look.b || '#d29a66') +
       ';--sky-a:' + (win.look.a || '#aee3ff') + ';--sky-b:' + (win.look.b || '#eafcff');
+    const placedHtml = view.placed.map(o => {
+      const d = decorOf(o.decorId);
+      const style = 'left:' + o.x + '%;top:' + o.y + '%;z-index:' + (10 + o.z) +
+        ';--flip:' + (o.flip ? -1 : 1);
+      const cls = 'room-slot placed-item size-' + o.size + ' slot-' + d.slot +
+        (opts.editable ? ' editable' : '') +
+        (opts.editable && selectedUid === o.uid ? ' selected' : '');
+      const inner = imgHtml(d, 'placed-img');
+      return opts.editable
+        ? '<button type="button" class="' + cls + '" style="' + style +
+          '" data-uid="' + esc(o.uid) + '" data-decor="' + d.id +
+          '" aria-label="' + esc(d.name) + '. Toca para seleccionar y arrastra para mover">' +
+          inner + '</button>'
+        : '<span class="' + cls + '" style="' + style + '" data-decor="' + d.id +
+          '" title="' + esc(d.name) + '" aria-hidden="true">' + inner + '</span>';
+    }).join('');
     const petInner = petSvg(pet, moodFace);
-    return '<div class="room scene" style="' + vars + '">' +
+    return '<div class="room scene' + (opts.editable ? ' editable-room' : '') +
+      '" style="' + vars + '">' +
       '<div class="room-window slot-ventana" title="' + esc(win.name) + '" aria-hidden="true">' + win.icon + '</div>' +
-      slotIcon('cuadro') + slotIcon('luz') + slotIcon('planta') + slotIcon('mueble') +
-      slotIcon('alfombra') +
+      placedHtml +
       '<div class="room-pet' + (opts.newborn ? ' newborn' : '') + '">' +
       (bubbleText ? '<div class="bubble" aria-live="polite">' + esc(bubbleText) + '</div>' : '') +
       (opts.touchable
@@ -167,24 +195,89 @@
     const t = $('#toast'); t.textContent = msgs.join(' · '); t.hidden = false;
     clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 3400);
   }
+  // Mientras una acción social remota está en vuelo no debe salir ningún
+  // guardado con debounce: podría subir el estado anterior a la RPC y
+  // pisar (o chocar con) lo que el servidor acaba de descontar/sumar.
+  let socialBusy = false;
+  async function withSocialBusy(fn) {
+    if (socialBusy) { toast(['Espera un momento…']); return false; }
+    socialBusy = true;
+    try { return await fn(); } finally { socialBusy = false; }
+  }
+  function adoptFriendCode(res) {
+    if (res && res.profile && res.profile.friendCode && state &&
+        state.social && res.profile.friendCode !== state.social.friendCode) {
+      state.social.friendCode = res.profile.friendCode;
+      S.saveLocal(state);
+    }
+  }
   function save() {
     if (!state) return;
     S.saveLocal(state);
     clearTimeout(saveTimer);
     saveTimer = setTimeout(async () => {
+      if (socialBusy) { save(); return; }
       const res = await S.pushRemote(state);
       if (!res.ok && res.reason === 'conflicto' && res.remote) {
         state = L.normalize(res.remote.state);
         S.saveLocal(state); render();
         toast(['Se cargó la partida más nueva de otro dispositivo.']);
       }
-      if (res && res.profile && res.profile.friendCode && state &&
-          state.social && res.profile.friendCode !== state.social.friendCode) {
-        state.social.friendCode = res.profile.friendCode;
-        S.saveLocal(state);
-      }
+      adoptFriendCode(res);
       renderSync();
     }, 600);
+  }
+  // Contrato cliente↔servidor B1.1: sincronizar ANTES de enviar, aceptar
+  // o ayudar (el servidor opera sobre la partida guardada) y adoptar
+  // {partida, version_partida} DESPUÉS, antes de seguir guardando,
+  // porque la RPC sube la versión. Con sesión remota el cliente no
+  // descuenta, cobra ni suma localmente: lo hace el servidor, y aquí
+  // solo se registra lo social local que no duplica (logic.js:
+  // recordRemoteGiftSent / recordRemoteGiftAccepted / recordRemoteHelp).
+  async function syncBeforeRemote() {
+    clearTimeout(saveTimer);
+    if (!isRealSocial()) return { ok: true };
+    S.saveLocal(state);
+    const res = await S.pushRemote(state);
+    if (res.ok) {
+      adoptFriendCode(res);
+      // Solo se conserva el código si el perfil confirmó el definitivo;
+      // la partida adoptada trae el anterior a esa confirmación.
+      return { ok: true,
+        friendCode: res.profile && res.profile.ok ? state.social.friendCode : null };
+    }
+    if (res.reason === 'conflicto' && res.remote && res.remote.state) {
+      state = L.normalize(res.remote.state);
+      S.saveLocal(state); render();
+      toast(['Se cargó la partida más nueva de otro dispositivo. Vuelve a intentarlo.']);
+    } else {
+      toast(['No se pudo sincronizar tu partida. Inténtalo otra vez en un rato.']);
+    }
+    return { ok: false };
+  }
+  function adoptRemotePartida(remote, friendCode) {
+    if (!remote || !remote.partida || typeof remote.partida !== 'object') return false;
+    state = L.normalize(remote.partida);
+    if (friendCode) state.social.friendCode = friendCode;
+    if (remote.versionPartida != null) S.adoptRemoteVersion(remote.versionPartida);
+    if (selectedUid && !state.home.placed.some(o => o.uid === selectedUid)) {
+      selectedUid = null;
+    }
+    S.saveLocal(state);
+    return true;
+  }
+  // Si una RPC con éxito no trajera partida (no debería), se descarga la
+  // guardada en vez de seguir con el estado anterior a la RPC.
+  async function adoptRemoteResult(remote, friendCode) {
+    if (adoptRemotePartida(remote, friendCode)) return true;
+    const pulled = await S.pullRemote();
+    if (pulled && pulled.state) {
+      state = L.normalize(pulled.state);
+      if (friendCode) state.social.friendCode = friendCode;
+      S.saveLocal(state);
+      return true;
+    }
+    return false;
   }
   function act(result) { toast(result.msgs); save(); render(); }
   function shellBits(stage, amount) {
@@ -264,7 +357,7 @@
       ? '<span class="badge">✨ Bonus de ' + esc(state.bonus.type) + ' activo</span>' : '';
     el.innerHTML = shellFrameHtml(roomHtml(pet, mood.face,
       justHatched ? '¡Hola! Soy ' + pet.name + ' 🐣' : mood.text,
-      state.home.slots, { touchable: true, poops: pet.poops, newborn: justHatched }),
+      state.home, { touchable: true, poops: pet.poops, newborn: justHatched }),
       state.shell) + wishHtml() +
       '<div class="card"><div class="spread"><strong>' + esc(pet.name) + '</strong>' +
       '<span class="badge">' + stage.name + ' ' + D.VARIANTS[pet.variant].name + ' · Nivel ' + pet.level + '</span></div>' +
@@ -321,58 +414,138 @@
     return true;
   }
 
-  // ── Casa: rincón decorable, temas, ambientes, carcasa y postal ──────────
+  // ── Casa: habitación libre, inventario, catálogo, temas y postal ───────
   function decorSwatch(d) {
     if (d.look && d.look.a) {
-      return '<span class="decor-ic" style="display:inline-block;width:44px;height:36px;' +
-        'border-radius:10px;border:1px solid var(--line);background:linear-gradient(160deg,' +
+      return '<span class="decor-ic decor-swatch" style="background:linear-gradient(160deg,' +
         d.look.a + ',' + d.look.b + ')" aria-hidden="true"></span>';
     }
-    return '<span class="decor-ic" aria-hidden="true">' + d.icon + '</span>';
+    return imgHtml(d, 'decor-img');
   }
-  function renderCasa(el) {
-    if (needPet(el)) return;
-    const pet = state.pet, home = state.home;
-    const slots = preview ? preview.slots : home.slots;
-    let html = '<div class="card"><h2>🛋️ Mi rincón</h2>' +
-      '<p class="muted">Decora tu casa por huecos. Toca a ' + esc(pet.name) +
-      ' para saludarlo, y presume de rincón cuando te visiten.</p>' +
-      shellFrameHtml(roomHtml(pet, L.mood(state).face,
-        preview ? 'Así quedaría: ' + preview.label : '¡Este es mi rincón!',
-        slots, { touchable: true }), state.shell);
-    if (preview) {
-      html += '<div class="preview-bar row"><strong>Vista previa:</strong> ' + esc(preview.label) +
-        ' <button class="btn small primary" id="preview-apply">' + esc(preview.applyLabel) + '</button>' +
-        ' <button class="btn small" id="preview-cancel">Cancelar</button></div>';
+  const SLOT_POS = { alfombra: { x: 50, y: 83, size: 'grande' }, cuadro: { x: 84, y: 24, size: 'mediano' },
+    luz: { x: 50, y: 15, size: 'mediano' }, planta: { x: 14, y: 74, size: 'mediano' },
+    mueble: { x: 84, y: 76, size: 'grande' } };
+  const FILTERS = [['todo', 'Todo'], ['mueble', 'Muebles'], ['luz', 'Luz'],
+    ['planta', 'Plantas'], ['cuadro', 'Cuadros'], ['alfombra', 'Alfombras']];
+  function selectedPlaced() {
+    return state.home.placed.find(o => o.uid === selectedUid) || null;
+  }
+  function selectedControlsHtml() {
+    const o = selectedPlaced();
+    if (!o) return '<p class="muted room-hint">Toca un objeto para seleccionarlo y arrástralo ' +
+      'donde quieras; o selecciónalo y toca el sitio donde soltarlo.</p>';
+    const d = decorOf(o.decorId);
+    const sizeBtn = (size, label) => '<button class="btn small' + (o.size === size ? ' primary' : '') +
+      '" data-placed-size="' + size + '">' + label + '</button>';
+    return '<div class="placed-controls"><strong>' + esc(d.name) + '</strong>' +
+      '<div class="row">' +
+      '<button class="btn small" data-placed-action="front">Al frente</button>' +
+      '<button class="btn small" data-placed-action="back">Atrás</button>' +
+      '<button class="btn small" data-placed-action="flip">Espejo</button>' +
+      sizeBtn('pequeno', 'Peq.') + sizeBtn('mediano', 'Med.') + sizeBtn('grande', 'Grande') +
+      '<button class="btn small" data-placed-action="remove">Retirar</button>' +
+      '</div></div>';
+  }
+  function inventoryCardHtml() {
+    const home = state.home;
+    const entries = Object.entries(home.inventory).filter(([, qty]) => qty > 0)
+      .map(([id, qty]) => ({ d: decorOf(id), qty }))
+      .filter(({ d }) => casaFilter === 'todo' || d.slot === casaFilter)
+      .sort((a, b) => a.d.name.localeCompare(b.d.name, 'es'));
+    const giftables = L.giftableItems(state).filter(i => i.kind !== 'decor');
+    let html = '<div class="card"><h2>🎒 Mi inventario de casa</h2>' +
+      '<p class="muted">Lo que compras va aquí. Pulsa «Poner» y colócalo donde quieras; ' +
+      'puedes venderlo o regalárselo a un amigo.</p>' +
+      '<div class="slot-tabs" role="tablist" aria-label="Filtrar inventario">' +
+      FILTERS.map(([id, label]) => '<button class="slot-tab' + (casaFilter === id ? ' active' : '') +
+        '" data-filter="' + id + '" role="tab" aria-selected="' + (casaFilter === id) + '">' +
+        label + '</button>').join('') + '</div>';
+    html += entries.length
+      ? '<div class="inventory-grid">' + entries.map(({ d, qty }) =>
+          '<div class="inventory-card" data-inventory="' + d.id + '">' + decorSwatch(d) +
+          '<div class="decor-name">' + esc(d.name) + '</div>' +
+          '<div class="decor-meta">× ' + qty + ' en inventario' +
+          (L.placedCount(state, d.id) ? ' · ' + L.placedCount(state, d.id) + ' puestas' : '') +
+          '</div><div class="row">' +
+          '<button class="btn small primary" data-place-decor="' + d.id + '">Poner</button>' +
+          (d.price > 0
+            ? '<button class="btn small" data-sell-decor="' + d.id + '">Vender · 🪙 ' + d.sell + '</button>' +
+              '<button class="btn small" data-gift-item="decor:' + d.id + '">Regalar</button>'
+            : '<span class="badge">Inicial</span>') +
+          '</div></div>').join('') + '</div>'
+      : '<p class="muted">No tienes nada de este tipo en el inventario. Compra algo abajo o en la Tienda.</p>';
+    if (giftables.length) {
+      html += '<h3>🌱 Semillas y comida para regalar</h3><div class="giftable-list">' +
+        giftables.map(i => '<div class="giftable-row"><span>' + i.icon + ' ' + esc(i.name) +
+          ' × ' + i.qty + '</span><button class="btn small" data-gift-item="' +
+          i.kind + ':' + i.itemId + '">Regalar</button></div>').join('') + '</div>';
     }
-    html += '<h3>Huecos</h3><div class="slot-tabs" role="tablist">' +
+    return html + '</div>';
+  }
+  function catalogCardHtml() {
+    const home = state.home;
+    return '<div class="card"><h2>🛋️ Comprar para mi casa</h2>' +
+      '<p class="muted">Al comprar, la pieza va a tu inventario (nunca se coloca sola) ' +
+      'y puedes comprar varias iguales. El fondo se elige en Pared, Suelo y Ventana.</p>' +
+      '<div class="slot-tabs" role="tablist" aria-label="Tipos de decoración">' +
       D.HOME_SLOTS.map(s => '<button class="slot-tab' + (casaSlot === s.id ? ' active' : '') +
         '" data-slot="' + s.id + '" role="tab" aria-selected="' + (casaSlot === s.id) + '">' +
         s.icon + ' ' + s.name + '</button>').join('') + '</div>' +
       '<div class="decor-grid">' +
       D.DECOR.filter(d => d.slot === casaSlot).map(d => {
-        const owned = home.owned.includes(d.id);
-        const current = home.slots[casaSlot] === d.id;
-        const previewing = preview && preview.slots[casaSlot] === d.id && !current;
-        return '<div class="decor-card' + (current ? ' selected' : '') + (owned ? ' owned' : '') +
-          (previewing ? ' previewing' : '') + '" data-decor="' + d.id + '">' + decorSwatch(d) +
+        const inInventory = L.inventoryCount(state, d.id);
+        const placed = L.placedCount(state, d.id);
+        const total = inInventory + placed;
+        const isBackground = L.BACKGROUND_SLOTS.includes(d.slot);
+        const current = isBackground && home.slots[d.slot] === d.id;
+        const previewing = preview && preview.decorId === d.id;
+        return '<div class="decor-card' + (current ? ' selected' : '') +
+          (total ? ' owned' : '') + (previewing ? ' previewing' : '') +
+          '" data-decor="' + d.id + '">' + decorSwatch(d) +
           '<div class="decor-name">' + esc(d.name) + '</div>' +
-          '<div class="decor-meta">' + (current ? 'Puesto ahora' : owned ? 'En tu casa'
-            : '🪙 ' + d.price) + '</div><div class="row">' +
+          '<div class="decor-meta">Tienes ' + total +
+          (total ? ' (' + inInventory + ' en inventario' +
+            (placed ? ', ' + placed + ' puestas' : '') + ')' : '') +
+          (current ? ' · fondo puesto' : '') + '</div><div class="row">' +
           '<button class="btn small" data-preview-decor="' + d.id + '">Vista previa</button>' +
-          (current ? '<span class="badge">Puesto</span>'
-            : owned ? '<button class="btn small primary" data-apply-decor="' + d.id + '">Poner</button>'
-            : '<button class="btn small primary" data-buy-decor="' + d.id + '">Comprar · 🪙 ' +
-              d.price + '</button>') +
+          (inInventory > 0 && !current
+            ? '<button class="btn small primary" data-apply-decor="' + d.id + '">Poner</button>' : '') +
+          (d.price > 0
+            ? '<button class="btn small primary" data-buy-decor="' + d.id + '">Comprar · 🪙 ' +
+              d.price + '</button>'
+            : '<span class="badge">Inicial</span>') +
           '</div></div>';
       }).join('') + '</div></div>';
+  }
+  function renderCasa(el) {
+    if (needPet(el)) return;
+    const pet = state.pet, home = state.home;
+    if (selectedUid && !selectedPlaced()) selectedUid = null;
+    const roomHome = preview ? preview.home : home;
+    let html = '<div class="card"><h2>🛋️ Mi habitación</h2>' +
+      '<p class="muted">Decórala a tu manera: pon los objetos donde quieras. ' +
+      'Toca a ' + esc(pet.name) + ' para saludarlo.</p>' +
+      shellFrameHtml(roomHtml(pet, L.mood(state).face,
+        preview ? 'Así quedaría: ' + preview.label : '¡Este es mi rincón!',
+        roomHome, { touchable: true, editable: !preview }), state.shell);
+    if (preview) {
+      html += '<div class="preview-bar row"><strong>Vista previa:</strong> ' + esc(preview.label) +
+        ' <button class="btn small primary" id="preview-apply">' + esc(preview.applyLabel) + '</button>' +
+        ' <button class="btn small" id="preview-cancel">Cancelar</button></div>';
+    } else {
+      html += selectedControlsHtml();
+    }
+    html += '</div>' + inventoryCardHtml() + catalogCardHtml();
     // Temas completos
     html += '<div class="card"><h2>🎨 Temas completos</h2>' +
-      '<p class="muted">Un tema pone los 8 huecos a juego. El lote de piezas que te faltan sale con un 20% de descuento.</p>' +
+      '<p class="muted">Compra el lote de piezas que te faltan con un 20% de descuento ' +
+      '(van a tu inventario) y luego coloca el conjunto de una vez, o pieza a pieza.</p>' +
       '<div class="grid">' + D.THEMES.map(th => {
         const missing = L.themeMissing(state, th.id);
         const price = L.themePrice(state, th.id);
-        const applied = D.HOME_SLOTS.every(s => home.slots[s.id] === th.slots[s.id]);
+        const applied = L.BACKGROUND_SLOTS.every(slot => home.slots[slot] === th.slots[slot]) &&
+          L.FREE_SLOTS.every(slot => L.placedCount(state, th.slots[slot]) === 1) &&
+          home.placed.length === L.FREE_SLOTS.length;
         return '<div class="theme-card' + (applied ? ' selected' : '') + '" data-theme="' + th.id + '">' +
           '<div class="spread"><strong>' + th.icon + ' ' + esc(th.name) + '</strong>' +
           (applied ? '<span class="badge">Puesto</span>'
@@ -381,20 +554,27 @@
           (missing.length ? ' Te faltan ' + missing.length + ' piezas.' : ' Tienes todas las piezas.') +
           '</div><div class="row">' +
           '<button class="btn small" data-preview-theme="' + th.id + '">Vista previa</button>' +
-          (applied ? '' : '<button class="btn small primary" data-apply-theme="' + th.id + '">' +
-            (price ? 'Aplicar tema · 🪙 ' + price : 'Aplicar tema') + '</button>') +
+          (missing.length
+            ? '<button class="btn small" data-buy-theme="' + th.id + '">Comprar lote · 🪙 ' + price + '</button>'
+            : '') +
+          (applied ? '' : '<button class="btn small primary" data-apply-theme="' + th.id +
+            '">Colocar el conjunto</button>') +
           '</div></div>';
       }).join('') + '</div></div>';
     // Ambientes guardados
     html += '<div class="card"><h2>💾 Ambientes guardados</h2>' +
-      '<p class="muted">Guarda cómo está tu rincón y vuelve a ese ambiente cuando quieras.</p>' +
+      '<p class="muted">Guarda cómo está tu habitación (fondo y objetos) y vuelve a ese ' +
+      'ambiente cuando quieras. Al cargar, lo puesto vuelve a tu inventario: nada se pierde.</p>' +
       [0, 1, 2].map(i => {
         const amb = home.ambients[i];
         const active = home.activeAmbient === i;
+        const icons = amb
+          ? L.BACKGROUND_SLOTS.map(slot => decorOf(amb.slots[slot]).icon).join(' ') + ' ' +
+            (amb.placed || []).map(o => decorOf(o.decorId).icon).join(' ')
+          : 'Vacío';
         return '<div class="ambient-row spread"><div><strong>Ambiente ' + (i + 1) + '</strong>' +
           (active ? ' <span class="badge">Actual</span>' : '') +
-          '<div class="muted">' + (amb ? 'Guardado: ' +
-            D.HOME_SLOTS.map(s => decorOf(amb.slots[s.id]).icon).join(' ') : 'Vacío') +
+          '<div class="muted">' + (amb ? 'Guardado: ' + icons : 'Vacío') +
           '</div></div><div class="row">' +
           '<button class="btn small" data-save-ambient="' + (i + 1) + '">Guardar aquí</button>' +
           '<button class="btn small primary" data-load-ambient="' + (i + 1) + '"' +
@@ -430,50 +610,91 @@
       '<div class="postal-card"><div class="spread"><strong>' + esc(pet.name) + '</strong>' +
       '<span class="badge">' + esc(state.social.friendCode) + '</span></div>' +
       '<div class="muted">Mi rincón en Cascarín · ' +
-      D.HOME_SLOTS.map(s => decorOf(home.slots[s.id]).icon).join(' ') + '</div>' +
+      L.BACKGROUND_SLOTS.map(slot => decorOf(home.slots[slot]).icon).join(' ') + ' ' +
+      home.placed.map(o => decorOf(o.decorId).icon).join(' ') + '</div>' +
       '<div class="muted">Añádeme con mi código de amigo y ven a visitarme.</div></div>' +
       '<div class="row" style="margin-top:10px">' +
       '<button class="btn small primary" id="postal-download">Descargar postal</button>' +
       '<button class="btn small" id="postal-copy">Copiar código</button></div></div>';
     el.innerHTML = html;
     bindPetTouch(el);
-    el.querySelectorAll('.slot-tab').forEach(b => b.addEventListener('click', () => {
+    bindRoomDrag(el);
+    el.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => {
+      casaFilter = b.dataset.filter; render();
+    }));
+    el.querySelectorAll('.slot-tab[data-slot]').forEach(b => b.addEventListener('click', () => {
       casaSlot = b.dataset.slot; render();
+    }));
+    el.querySelectorAll('[data-place-decor]').forEach(b => b.addEventListener('click', () => {
+      const d = decorOf(b.dataset.placeDecor);
+      const result = L.BACKGROUND_SLOTS.includes(d.slot)
+        ? L.applyDecor(state, d.slot, d.id, Date.now())
+        : L.placeDecor(state, d.id, Date.now());
+      if (result.ok && result.placed) selectedUid = result.placed.uid;
+      act(result);
+      if (result.ok) window.scrollTo(0, 0);
+    }));
+    el.querySelectorAll('[data-sell-decor]').forEach(b => b.addEventListener('click', () =>
+      act(L.sell(state, 'decor', b.dataset.sellDecor, Date.now()))));
+    el.querySelectorAll('[data-gift-item]').forEach(b => b.addEventListener('click', () => {
+      const [kind, itemId] = b.dataset.giftItem.split(':');
+      openGiftModal({ kind, itemId, buy: false });
     }));
     el.querySelectorAll('[data-preview-decor]').forEach(b => b.addEventListener('click', () => {
       const d = decorOf(b.dataset.previewDecor);
-      preview = { slots: { ...home.slots, [d.slot]: d.id }, label: d.name,
-        applyLabel: home.owned.includes(d.id) ? 'Ponerlo' : 'Comprar y poner · 🪙 ' + d.price,
+      const isBackground = L.BACKGROUND_SLOTS.includes(d.slot);
+      const previewHome = isBackground
+        ? { slots: { ...home.slots, [d.slot]: d.id }, placed: home.placed }
+        : { slots: home.slots, placed: home.placed.concat([{
+            uid: 'vista-previa', decorId: d.id, z: 99, flip: false, ...SLOT_POS[d.slot] }]) };
+      preview = { home: previewHome, label: d.name, decorId: d.id,
+        applyLabel: L.inventoryCount(state, d.id) > 0 ? 'Ponerlo'
+          : 'Comprar y poner · 🪙 ' + d.price,
         run: () => {
-          if (!home.owned.includes(d.id)) {
+          let buyMsgs = [];
+          if (L.inventoryCount(state, d.id) < 1) {
             const buy = L.buy(state, 'decor', d.id, Date.now());
             if (!buy.ok) return buy;
+            buyMsgs = buy.msgs;
           }
-          return L.applyDecor(state, d.slot, d.id, Date.now());
+          const result = isBackground
+            ? L.applyDecor(state, d.slot, d.id, Date.now())
+            : L.placeDecor(state, d.id, Date.now());
+          if (result.ok && result.placed) selectedUid = result.placed.uid;
+          return { ...result, msgs: buyMsgs.concat(result.msgs) };
         } };
       render(); window.scrollTo(0, 0);
     }));
     el.querySelectorAll('[data-apply-decor]').forEach(b => b.addEventListener('click', () => {
       const d = decorOf(b.dataset.applyDecor);
-      preview = null; act(L.applyDecor(state, d.slot, d.id, Date.now()));
+      preview = null;
+      const result = L.BACKGROUND_SLOTS.includes(d.slot)
+        ? L.applyDecor(state, d.slot, d.id, Date.now())
+        : L.placeDecor(state, d.id, Date.now());
+      if (result.ok && result.placed) selectedUid = result.placed.uid;
+      act(result);
+      if (result.ok && result.placed) window.scrollTo(0, 0);
     }));
     el.querySelectorAll('[data-buy-decor]').forEach(b => b.addEventListener('click', () => {
-      const d = decorOf(b.dataset.buyDecor);
-      const buy = L.buy(state, 'decor', d.id, Date.now());
-      if (!buy.ok) { toast(buy.msgs); return; }
-      toast(buy.msgs.concat(['Pulsa «Poner» para colocarlo en tu rincón.']));
-      save(); render();
+      const buy = L.buy(state, 'decor', b.dataset.buyDecor, Date.now());
+      toast(buy.msgs);
+      if (buy.ok) { save(); render(); }
     }));
     el.querySelectorAll('[data-preview-theme]').forEach(b => b.addEventListener('click', () => {
       const th = D.THEMES.find(x => x.id === b.dataset.previewTheme);
       const price = L.themePrice(state, th.id);
-      preview = { slots: { ...th.slots }, label: 'tema ' + th.name,
-        applyLabel: price ? 'Aplicar tema · 🪙 ' + price : 'Aplicar tema',
-        run: () => L.applyTheme(state, th.id, Date.now()) };
+      preview = { label: 'tema ' + th.name,
+        home: { slots: Object.fromEntries(L.BACKGROUND_SLOTS.map(slot => [slot, th.slots[slot]])),
+          placed: L.FREE_SLOTS.map((slot, i) => ({ uid: 'vista-' + slot,
+            decorId: th.slots[slot], z: i + 1, flip: false, ...SLOT_POS[slot] })) },
+        applyLabel: price ? 'Comprar lote y colocar · 🪙 ' + price : 'Colocar el conjunto',
+        run: () => placeThemeFlow(th.id) };
       render(); window.scrollTo(0, 0);
     }));
+    el.querySelectorAll('[data-buy-theme]').forEach(b => b.addEventListener('click', () =>
+      act(L.buyTheme(state, b.dataset.buyTheme, Date.now()))));
     el.querySelectorAll('[data-apply-theme]').forEach(b => b.addEventListener('click', () => {
-      preview = null; act(L.applyTheme(state, b.dataset.applyTheme, Date.now()));
+      preview = null; act(placeThemeFlow(b.dataset.applyTheme));
     }));
     const pa = $('#preview-apply'), pc = $('#preview-cancel');
     if (pa) pa.addEventListener('click', () => {
@@ -484,7 +705,21 @@
     el.querySelectorAll('[data-save-ambient]').forEach(b => b.addEventListener('click', () =>
       act(L.saveAmbient(state, +b.dataset.saveAmbient - 1, Date.now()))));
     el.querySelectorAll('[data-load-ambient]').forEach(b => b.addEventListener('click', () => {
-      preview = null; act(L.loadAmbient(state, +b.dataset.loadAmbient - 1, Date.now()));
+      preview = null; selectedUid = null;
+      act(L.loadAmbient(state, +b.dataset.loadAmbient - 1, Date.now()));
+    }));
+    el.querySelectorAll('[data-placed-action]').forEach(b => b.addEventListener('click', () => {
+      if (!selectedUid) return;
+      const action = b.dataset.placedAction;
+      const result = action === 'front' ? L.bringToFront(state, selectedUid)
+        : action === 'back' ? L.sendToBack(state, selectedUid)
+        : action === 'flip' ? L.flipPlaced(state, selectedUid)
+        : L.removePlaced(state, selectedUid, Date.now());
+      if (action === 'remove' && result.ok) selectedUid = null;
+      act(result);
+    }));
+    el.querySelectorAll('[data-placed-size]').forEach(b => b.addEventListener('click', () => {
+      if (selectedUid) act(L.resizePlaced(state, selectedUid, b.dataset.placedSize));
     }));
     el.querySelectorAll('[data-shell-color]').forEach(b => b.addEventListener('click', () =>
       act(L.setShell(state, { color: b.dataset.shellColor }, Date.now()))));
@@ -513,18 +748,134 @@
       state.social.friendCode, 'Código copiado: ' + state.social.friendCode));
     $('#postal-download').addEventListener('click', downloadPostal);
   }
+  // Colocar un tema comprando antes el lote si falta, con confirmación si
+  // había objetos puestos (vuelven al inventario, no se pierde nada).
+  function placeThemeFlow(themeId) {
+    if (L.themeMissing(state, themeId).length) {
+      const bought = L.buyTheme(state, themeId, Date.now());
+      if (!bought.ok) return bought;
+      const placed = placeThemeFlow(themeId);
+      return { ...placed, msgs: bought.msgs.concat(placed.msgs) };
+    }
+    let result = L.placeTheme(state, themeId, Date.now());
+    if (!result.ok && result.needsConfirm) {
+      if (!confirm('Colocar el conjunto retirará lo que tienes puesto a tu inventario. ' +
+        'No perderás ningún objeto. ¿Seguimos?')) {
+        return { ok: false, msgs: ['Vale, tu habitación se queda como está.'] };
+      }
+      result = L.placeTheme(state, themeId, Date.now(), { confirmReplace: true });
+    }
+    if (result.ok) selectedUid = null;
+    return result;
+  }
+  // Arrastrar objetos con dedo o ratón (Pointer Events, sin que la página
+  // se mueva) y alternativa tocar objeto + tocar sitio para soltarlo.
+  function bindRoomDrag(el) {
+    const room = el.querySelector('.editable-room');
+    if (!room) return;
+    const toPercent = e => {
+      const rect = room.getBoundingClientRect();
+      if (!rect.width || !rect.height) return null;
+      return { x: (e.clientX - rect.left) / rect.width * 100,
+        y: (e.clientY - rect.top) / rect.height * 100 };
+    };
+    room.querySelectorAll('.placed-item.editable').forEach(item => {
+      item.addEventListener('pointerdown', e => {
+        const start = toPercent(e);
+        if (!start) return;
+        const uid = item.dataset.uid;
+        const placed = state.home.placed.find(o => o.uid === uid);
+        if (!placed) return;
+        const offset = { x: placed.x - start.x, y: placed.y - start.y };
+        let moved = false;
+        try { item.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
+        const onMove = ev => {
+          const pos = toPercent(ev);
+          if (!pos) return;
+          if (Math.abs(pos.x - start.x) + Math.abs(pos.y - start.y) > 1.5) moved = true;
+          if (!moved) return;
+          ev.preventDefault();
+          const clamped = L.clampPlaced(pos.x + offset.x, pos.y + offset.y, placed.size,
+            decorOf(placed.decorId).slot);
+          item.style.left = clamped.x + '%';
+          item.style.top = clamped.y + '%';
+          item.dataset.dragX = clamped.x;
+          item.dataset.dragY = clamped.y;
+        };
+        const onUp = ev => {
+          item.removeEventListener('pointermove', onMove);
+          item.removeEventListener('pointerup', onUp);
+          item.removeEventListener('pointercancel', onUp);
+          selectedUid = uid;
+          if (moved && item.dataset.dragX) {
+            L.movePlaced(state, uid, +item.dataset.dragX, +item.dataset.dragY, Date.now());
+            save();
+          }
+          render();
+        };
+        item.addEventListener('pointermove', onMove);
+        item.addEventListener('pointerup', onUp);
+        item.addEventListener('pointercancel', onUp);
+        e.preventDefault();
+      });
+      item.addEventListener('keydown', e => {
+        const placed = state.home.placed.find(o => o.uid === item.dataset.uid);
+        if (!placed) return;
+        const step = e.shiftKey ? 6 : 2;
+        const delta = { ArrowLeft: [-step, 0], ArrowRight: [step, 0],
+          ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+        if (!delta) return;
+        e.preventDefault();
+        selectedUid = placed.uid;
+        L.movePlaced(state, placed.uid, placed.x + delta[0], placed.y + delta[1], Date.now());
+        save(); render();
+        const again = document.querySelector('.placed-item[data-uid="' + placed.uid + '"]');
+        if (again) again.focus({ preventScroll: true });
+      });
+    });
+    room.addEventListener('click', e => {
+      if (!selectedUid || preview) return;
+      if (e.target.closest('.placed-item, .pet-touch, .bubble, .room-name')) return;
+      const pos = toPercent(e);
+      if (!pos) return;
+      const result = L.movePlaced(state, selectedUid, pos.x, pos.y, Date.now());
+      if (result.ok) { save(); render(); }
+    });
+  }
   function copyText(text, okMsg) {
     const done = () => toast([okMsg]);
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(done, () => toast([text]));
     } else toast([text]);
   }
-  // Postal como imagen generada en el navegador (sin correos, solo apodo/código).
-  function downloadPostal() {
+  // Postal como imagen generada en el navegador (sin correos, solo
+  // apodo/código). Dibuja los PNG de los objetos colocados si cargan y
+  // cae al emoji si falta el archivo.
+  function loadPostalImage(src) {
+    return new Promise(resolve => {
+      let done = false;
+      const finish = value => { if (!done) { done = true; resolve(value); } };
+      try {
+        const img = new Image();
+        img.onload = () => finish(img);
+        img.onerror = () => finish(null);
+        img.src = src;
+        setTimeout(() => finish(null), 600);
+      } catch (err) { finish(null); }
+    });
+  }
+  async function downloadPostal() {
     try {
-      const pet = state.pet, slots = state.home.slots;
+      const pet = state.pet, home = state.home, slots = home.slots;
       const wall = decorOf(slots.pared), floor = decorOf(slots.suelo), win = decorOf(slots.ventana);
       const col = D.COLORS.find(c => c.id === pet.color) || D.COLORS[0];
+      const placed = home.placed.slice().sort((a, b) => a.z - b.z);
+      const images = await Promise.all(placed.map(o => {
+        const d = decorOf(o.decorId);
+        return d.img ? loadPostalImage(d.img) : Promise.resolve(null);
+      }));
+      const acc = D.ACCESSORIES.find(a => a.id === pet.accessory);
+      const accImage = acc && acc.img ? await loadPostalImage(acc.img) : null;
       const cv = document.createElement('canvas'); cv.width = 900; cv.height = 640;
       const x = cv.getContext('2d');
       const grad = (a, b, y0, y1) => { const g = x.createLinearGradient(0, y0, 0, y1);
@@ -540,13 +891,26 @@
       x.lineWidth = 12; x.strokeStyle = '#fff8ec'; x.stroke();
       x.font = '64px serif'; x.textAlign = 'center';
       x.fillText(win.icon, 145, 215);
-      x.fillText(decorOf(slots.cuadro).icon, 790, 150);
-      x.fillText(decorOf(slots.luz).icon, 450, 105);
-      x.font = '92px serif';
-      x.fillText(decorOf(slots.planta).icon, 120, 520);
-      x.fillText(decorOf(slots.mueble).icon, 790, 520);
-      x.font = '56px serif';
-      x.fillText(decorOf(slots.alfombra).icon, 450, 600);
+      // Objetos colocados tal cual están en la habitación (tras la mascota
+      // los de atrás; los del frente se dibujan después, más abajo).
+      const drawPlaced = (o, img) => {
+        const d = decorOf(o.decorId);
+        const size = { pequeno: 96, mediano: 140, grande: 190 }[o.size] || 140;
+        const w = d.slot === 'alfombra' ? size * 1.7 : size;
+        const h = d.slot === 'alfombra' ? size * 0.55 : size;
+        const cx = o.x / 100 * 900, cy = o.y / 100 * 600;
+        x.save();
+        x.translate(cx, cy);
+        if (o.flip) x.scale(-1, 1);
+        if (img) x.drawImage(img, -w / 2, -h / 2, w, h);
+        else { x.font = Math.round(size * 0.72) + 'px serif'; x.fillText(d.icon, 0, size * 0.26); }
+        x.restore();
+      };
+      const front = [];
+      placed.forEach((o, i) => {
+        if (o.z > placed.length - 2 && placed.length > 5) front.push([o, images[i]]);
+        else drawPlaced(o, images[i]);
+      });
       // Cascarín dibujado con formas suaves
       x.fillStyle = col.dark;
       x.beginPath(); x.ellipse(368, 330, 34, 52, -0.4, 0, 7); x.fill();
@@ -569,8 +933,11 @@
       x.beginPath(); x.ellipse(496, 398, 15, 15, 0, 0, 7); x.fill();
       x.strokeStyle = '#24352b'; x.lineWidth = 9;
       x.beginPath(); x.arc(450, 428, 30, 0.15 * Math.PI, 0.85 * Math.PI); x.stroke();
-      const acc = D.ACCESSORIES.find(a => a.id === pet.accessory);
-      if (acc) { x.font = '64px serif'; x.fillText(acc.icon, 450, 318); }
+      if (acc) {
+        if (accImage) x.drawImage(accImage, 398, 252, 104, 104);
+        else { x.font = '64px serif'; x.fillText(acc.icon, 450, 318); }
+      }
+      front.forEach(([o, img]) => drawPlaced(o, img));
       // Nombre y código
       x.fillStyle = 'rgba(255,255,255,.92)';
       x.beginPath();
@@ -654,18 +1021,27 @@
         const right = owned
           ? '<button class="btn small" data-equip="' + a.id + '">' + (worn ? 'Quitar' : 'Poner') + '</button>'
           : buyBtn('accessory', a.id, a.price, false, false);
-        return itemHtml(a.icon, a.name, owned ? (worn ? 'Lo lleva puesto' : 'En tu mochila') : 'Para presumir', right);
+        return itemHtml(imgHtml(a, 'item-img'), a.name, owned ? (worn ? 'Lo lleva puesto' : 'En tu mochila') : 'Para presumir', right);
       }).join('') + '</div>' +
-      '<h3>🛋️ Decoración para tu rincón</h3>' +
-      '<p class="muted">Compra piezas y pónlas en la pestaña Casa, con vista previa antes de decidir.</p>' +
+      '<h3>🛋️ Decoración para tu casa</h3>' +
+      '<p class="muted">Al comprar, cada pieza va a tu inventario de Casa y la pones donde quieras. ' +
+      'Puedes comprar varias iguales o comprar una para regalársela a un amigo.</p>' +
       D.HOME_SLOTS.map(slot => '<h3>' + slot.icon + ' ' + slot.name + '</h3><div class="grid cols2">' +
         D.DECOR.filter(d => d.slot === slot.id).map(d => {
-          const owned = state.home.owned.includes(d.id);
-          const current = state.home.slots[slot.id] === d.id;
-          return itemHtml(d.icon, d.name,
-            current ? 'Puesto en tu rincón' : owned ? 'En tu casa' : 'Para el hueco de ' + slot.name.toLowerCase(),
-            owned ? '<span class="badge">' + (current ? 'Puesto' : 'Tuyo') + '</span>'
-              : buyBtn('decor', d.id, d.price, false, false));
+          const inInventory = L.inventoryCount(state, d.id);
+          const placed = L.placedCount(state, d.id);
+          const total = inInventory + placed;
+          const current = L.BACKGROUND_SLOTS.includes(slot.id) && state.home.slots[slot.id] === d.id;
+          const right = d.price === 0
+            ? '<span class="badge">Inicial</span>'
+            : '<div class="shop-actions">' +
+              '<button class="btn small primary" data-buy="decor:' + d.id + '">Comprar · 🪙 ' + d.price + '</button>' +
+              '<button class="btn small" data-gift-buy="' + d.id + '">Comprar para regalar</button></div>';
+          return itemHtml(decorSwatch(d), d.name,
+            'Tienes ' + total + (total ? ' (' + inInventory + ' en inventario' +
+              (placed ? ', ' + placed + ' puestas' : '') + ')' : '') +
+            (current ? ' · fondo puesto' : ''),
+            right);
         }).join('') + '</div>').join('') +
       '<h3>🧸 Carcasa: dibujos y pegatinas</h3><div class="grid cols2">' +
       D.SHELL_PATTERNS.filter(pt => pt.price > 0).map(pt => {
@@ -688,6 +1064,8 @@
       const [kind, id] = b.dataset.buy.split(':'); act(L.buy(state, kind, id, Date.now()));
     }));
     el.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => act(L.equip(state, b.dataset.equip))));
+    el.querySelectorAll('[data-gift-buy]').forEach(b => b.addEventListener('click', () =>
+      openGiftModal({ kind: 'decor', itemId: b.dataset.giftBuy, buy: true })));
     el.querySelectorAll('[data-sell]').forEach(b => b.addEventListener('click', () => {
       const [kind, id] = b.dataset.sell.split(':'); act(L.sell(state, kind, id, Date.now()));
     }));
@@ -705,8 +1083,8 @@
     Object.entries(inv.specials).forEach(([id, n]) => { const r = D.SPECIALS.find(x => x.id === id); row(r.icon, r.name, n, 'special', id, r.sell); });
     inv.accessories.forEach(id => { const a = D.ACCESSORIES.find(x => x.id === id);
       if (state.pet.accessory !== id) row(a.icon, a.name, 1, 'accessory', id, a.sell); });
-    state.home.owned.forEach(id => { const d = decorOf(id);
-      if (d.sell > 0) row(d.icon, d.name, 1, 'decor', id, d.sell); });
+    Object.entries(state.home.inventory).forEach(([id, qty]) => { const d = decorOf(id);
+      if (d.sell > 0 && qty > 0) row(imgHtml(d, 'item-img'), d.name, qty, 'decor', id, d.sell); });
     state.shell.ownedPatterns.forEach(id => {
       const pt = D.SHELL_PATTERNS.find(x => x.id === id);
       if (pt && pt.sell > 0) row('🎨', 'Dibujo ' + pt.name.toLowerCase(), 1, 'shell-pattern', id, pt.sell);
@@ -842,7 +1220,6 @@
     el.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () =>
       act(L.claimMission(state, +b.dataset.claim, Date.now()))));
   }
-  const isRealSocial = () => { const st = S.status(); return st.configured && !!st.user; };
   function neighborCard(n, i) {
     const stage = D.STAGES.find(x => x.id === n.stage) || D.STAGES[0];
     const fav = state.social.favorites.includes(n.id);
@@ -863,8 +1240,13 @@
       const gift = D.GIFTS.find(g => g.id === e.gift);
       if (e.gesture === 'sticker' && sticker) return 'te dejó la pegatina ' + sticker.icon + ' ' + sticker.name;
       if (e.gesture === 'gift' && gift) return 'te trajo ' + gift.icon + ' ' + gift.name.toLowerCase();
-      if (e.gesture === 'useful-regar') return 'regó tu planta 💧';
-      if (e.gesture === 'useful-snack') return 'te dejó tu snack favorito 🍪';
+      if (e.gesture === 'gift-real') {
+        const info = L.giftItemInfo(e.kind, e.itemId);
+        return 'te envió un regalo' + (info ? ': ' + info.icon + ' ' + info.name : '');
+      }
+      const help = D.HELP_ACTIONS.find(h =>
+        e.gesture === 'help-' + h.id || e.gesture === 'useful-' + h.id);
+      if (help) return 'te ayudó: ' + help.name.toLowerCase() + ' ' + help.icon;
       if (e.gesture === 'caress') return 'te dejó una caricia 💗';
       return 'pasó a verte 👋';
     };
@@ -873,6 +1255,146 @@
       esc(gestureText(e)) + '<div class="muted">' +
       new Date(e.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) +
       '</div></div>').join('');
+  }
+  function inboxHtml() {
+    const inbox = state.social.inbox || [];
+    let html = '<div class="card"><h2>🎁 Bandeja de regalos</h2>';
+    if (!inbox.length) {
+      return html + '<p class="muted">No tienes regalos pendientes. Cuando un amigo te ' +
+        'regale decoración, una semilla o comida, aparecerá aquí para aceptarlo.</p></div>';
+    }
+    html += inbox.map(g => {
+      const info = L.giftItemInfo(g.kind, g.itemId) || { name: 'Regalo', icon: '🎁', img: null };
+      const phrase = D.GIFT_PHRASES.find(f => f.id === g.phraseId);
+      const item = g.kind === 'decor' ? decorOf(g.itemId) : info;
+      return '<div class="inbox-row">' + imgHtml(item, 'inbox-img') +
+        '<div class="info"><strong>' + esc(info.name) + '</strong>' +
+        '<div class="muted">De ' + esc(g.fromName) +
+        (phrase ? ' · «' + esc(phrase.text) + '»' : '') + '</div></div>' +
+        '<button class="btn small primary" data-accept-gift="' + esc(g.id) + '">Aceptar</button></div>';
+    }).join('');
+    return html + '</div>';
+  }
+  // Enviar un regalo de verdad a un vecino.
+  // Con sesión: sincronizar -> enviar_regalo (el servidor descuenta del
+  // inventario o cobra las monedas sobre la partida guardada) ->
+  // adoptar {partida, version_partida} -> registrar solo lo social
+  // local. Nunca se descuenta también en local: sería doble cobro.
+  // Sin sesión: la lógica local aplica topes y descuento, como siempre.
+  async function sendGiftTo(neighbor, kind, itemId, phraseId, buy) {
+    return withSocialBusy(async () => {
+      const opts = { targetId: neighbor.id, targetName: neighbor.nickname,
+        kind, itemId, phraseId, buy: !!buy };
+      if (isRealSocial()) {
+        // Posesión, frase y bloqueo se comprueban aquí; los topes
+        // diarios los manda el servidor.
+        const check = L.canSendRealGift(state,
+          { ...opts, skipDailyLimits: true }, Date.now());
+        if (!check.ok) { toast(check.msgs); return false; }
+        const sync = await syncBeforeRemote();
+        if (!sync.ok) return false;
+        const remote = await S.sendRealGiftRemote(neighbor.id,
+          { kind, itemId, phraseId, buy: !!buy });
+        if (!remote.ok) {
+          toast([remote.msg || 'No se pudo enviar el regalo.']);
+          return false;
+        }
+        await adoptRemoteResult(remote, sync.friendCode);
+        const record = L.recordRemoteGiftSent(state, opts, Date.now());
+        toast(record.msgs.length ? record.msgs : [remote.msg]);
+        save(); renderSync();
+        return true;
+      }
+      const check = L.canSendRealGift(state, opts, Date.now());
+      if (!check.ok) { toast(check.msgs); return false; }
+      const local = L.sendRealGift(state, opts, Date.now());
+      if (!local.ok) { toast(local.msgs); return false; }
+      toast(local.msgs);
+      // El vecino de ejemplo devuelve el gesto en tu libro (una vez al día).
+      const today = L.dayKey(Date.now());
+      const already = state.social.guestbook.some(e =>
+        e.nickname === neighbor.nickname && L.dayKey(e.at) === today);
+      if (!already) {
+        L.receiveGesture(state, { nickname: neighbor.nickname, gesture: 'sticker',
+          sticker: 'sello-corazon' }, Date.now());
+      }
+      save();
+      return true;
+    });
+  }
+  // Modal para regalar: amigo de la lista/favoritos o por código, y frase
+  // de la lista cerrada (sin texto libre).
+  async function openGiftModal({ kind, itemId, buy }) {
+    if (!state || !state.pet.hatched) { toast(['Primero crea tu cascarín en Inicio.']); return; }
+    const info = L.giftItemInfo(kind, itemId);
+    if (!info) { toast(['Eso no se puede regalar.']); return; }
+    let list = neighbors;
+    if (list === null) {
+      list = isRealSocial() ? await S.listNeighbors(state.social.blocked) : null;
+      neighbors = list || D.DEMO_NEIGHBORS;
+      list = neighbors;
+    }
+    const visible = list.filter(n => !state.social.blocked.includes(n.id));
+    const ordered = visible.filter(n => state.social.favorites.includes(n.id))
+      .concat(visible.filter(n => !state.social.favorites.includes(n.id)));
+    const item = kind === 'decor' ? decorOf(itemId) : info;
+    const price = buy && kind === 'decor' ? decorOf(itemId).price : 0;
+    const root = $('#modal-root');
+    root.innerHTML = '<div class="modal-back"><div class="modal">' +
+      '<div class="spread"><h2>🎁 Regalar</h2>' +
+      '<button class="btn small ghost" id="gift-close">Cerrar</button></div>' +
+      '<div class="inbox-row">' + imgHtml(item, 'inbox-img') +
+      '<div class="info"><strong>' + esc(info.name) + '</strong>' +
+      '<div class="muted">' + (buy
+        ? 'Lo compras por 🪙 ' + price + ' y va directo a su bandeja, no a tu inventario.'
+        : 'Saldrá de tu inventario y llegará a su bandeja de regalos.') +
+      ' Máximo 3 regalos al día y 1 por amigo.</div></div></div>' +
+      '<label><strong>Para quién</strong><select id="gift-friend">' +
+      (ordered.length
+        ? ordered.map(n => '<option value="' + esc(n.id) + '">' +
+            (state.social.favorites.includes(n.id) ? '⭐ ' : '') +
+            esc(n.petName) + ' (de ' + esc(n.nickname) + ')</option>').join('')
+        : '<option value="">Sin amigos en la lista</option>') +
+      '</select></label>' +
+      '<label><strong>O escribe su código de amigo</strong>' +
+      '<input type="text" id="gift-code" maxlength="12" placeholder="CAS-XXXX"></label>' +
+      '<label><strong>Frase para acompañarlo</strong><select id="gift-phrase">' +
+      D.GIFT_PHRASES.map(f => '<option value="' + f.id + '">' + esc(f.text) + '</option>').join('') +
+      '</select></label>' +
+      '<p><button class="btn primary" id="gift-send">Enviar regalo</button></p>' +
+      '</div></div>';
+    const close = () => { root.innerHTML = ''; };
+    $('#gift-close').addEventListener('click', close);
+    root.querySelector('.modal-back').addEventListener('click',
+      e => { if (e.target === e.currentTarget) close(); });
+    $('#gift-send').addEventListener('click', async () => {
+      const codeText = $('#gift-code').value.trim();
+      let neighbor = null;
+      if (codeText) {
+        const code = L.normalizeFriendCode(codeText);
+        if (!code) { toast(['Ese código no tiene buena pinta. Es algo como CAS-7K2P.']); return; }
+        if (code === state.social.friendCode) { toast(['Ese es tu propio código 😊']); return; }
+        if (isRealSocial()) {
+          const res = await S.findByCode(code);
+          if (!res || !res.ok || !res.neighbor) {
+            toast([(res && res.msg) || 'No se encontró ningún cascarín con ese código.']);
+            return;
+          }
+          neighbor = res.neighbor;
+        } else {
+          neighbor = D.DEMO_NEIGHBORS.find(n => n.friendCode === code) || null;
+          if (!neighbor) {
+            toast(['En modo de ejemplo solo están los vecinos de la lista. Prueba con uno de sus códigos.']);
+            return;
+          }
+        }
+      } else {
+        neighbor = ordered.find(n => n.id === $('#gift-friend').value) || null;
+        if (!neighbor) { toast(['Elige a qué amigo se lo regalas.']); return; }
+      }
+      const sent = await sendGiftTo(neighbor, kind, itemId, $('#gift-phrase').value, buy);
+      if (sent) { close(); render(); }
+    });
   }
   async function renderVisitas(el) {
     if (needPet(el)) return;
@@ -884,12 +1406,14 @@
       neighbors = list || D.DEMO_NEIGHBORS;
       if (tab !== 'visitas') return;
       list = neighbors;
-      // Libro de visitas real: trae los gestos recibidos y los guarda en la partida.
       if (isRealSocial()) {
+        // Libro de visitas real: trae los gestos recibidos.
         const book = await S.guestbookRemote();
         if (book && book.ok && Array.isArray(book.items)) {
           const kindMap = { pegatina: 'sticker', regalo: 'gift', regar: 'useful-regar',
-            snack: 'useful-snack', caricia: 'caress' };
+            regar_huerto: 'useful-regar', snack: 'useful-snack',
+            ordenar: 'useful-ordenar', ordenar_rincon: 'useful-ordenar',
+            jugar: 'useful-jugar', caricia: 'caress' };
           state.social.guestbook = book.items.map(it => ({
             at: it.day ? new Date(it.day + 'T12:00:00').getTime() : Date.now(),
             nickname: it.nickname || 'Un vecino',
@@ -897,9 +1421,18 @@
             gift: it.kind === 'regalo' ? it.item : null,
             gesture: kindMap[it.kind] || 'visit'
           })).slice(0, 30);
-          S.saveLocal(state);
         }
+        // Bandeja de regalos real: lo nuevo entra sin duplicar.
+        const inbox = await S.giftInboxRemote();
+        if (inbox && inbox.ok) {
+          for (const gift of inbox.items) L.receiveRealGift(state, gift, Date.now());
+        }
+        S.saveLocal(state);
         if (tab !== 'visitas') return;
+      } else {
+        // Modo local: de vez en cuando llega un regalo de ejemplo.
+        const demoGift = L.maybeDemoGift(state, Date.now());
+        if (demoGift.ok) { save(); toast(demoGift.msgs); }
       }
     }
     const demo = !isRealSocial();
@@ -909,8 +1442,8 @@
     const ordered = favs.concat(rest);
     el.innerHTML = '<div class="card"><h2>👋 Visitas</h2>' +
       '<p class="muted">' + (demo
-        ? 'Estos son cascarines de ejemplo para practicar: su rincón, pegatinas, regalos y visita útil funcionan igual que con jugadores de verdad. Al conectar tu cuenta con Google verás a gente real.'
-        : 'Cascarines de otros jugadores. Visita su rincón y deja un gesto al día: pegatina, regalo, caricia o una visita útil.') + '</p>' +
+        ? 'Estos son cascarines de ejemplo para practicar: su habitación, pegatinas, regalos y ayudas funcionan igual que con jugadores de verdad. Al conectar tu cuenta con Google verás a gente real.'
+        : 'Cascarines de otros jugadores. Visita su habitación, déjale una pegatina, regálale algo de verdad o échale una mano.') + '</p>' +
       '<h3>Tu código de amigo</h3>' +
       '<div class="spread"><span class="friend-code" id="friend-code">' +
       esc(state.social.friendCode) + '</span>' +
@@ -924,9 +1457,10 @@
       '<label><strong>Apodo</strong><input type="text" id="nickname" maxlength="24" value="' +
       esc(state.profile.nickname) + '" placeholder="Cómo te verán los demás"></label>' +
       '<p><label class="switch"><input type="checkbox" id="is-public"' +
-      (state.profile.isPublic ? ' checked' : '') + '> Mostrar mi cascarín y mi rincón a otros jugadores</label></p>' +
-      '<p class="muted">Sin texto libre entre jugadores: solo apodo, pegatinas y gestos. Si apagas el interruptor, no apareces en la lista.</p>' +
+      (state.profile.isPublic ? ' checked' : '') + '> Mostrar mi cascarín y mi habitación a otros jugadores</label></p>' +
+      '<p class="muted">Sin texto libre entre jugadores: solo apodo, pegatinas, frases cerradas y gestos. Si apagas el interruptor, no apareces en la lista.</p>' +
       '<button class="btn primary small" id="save-profile">Guardar perfil</button></div>' +
+      inboxHtml() +
       (favs.length ? '<h3 style="margin:4px 2px">⭐ Favoritos</h3>' : '') +
       '<div class="grid cols2">' +
       ordered.map(n => neighborCard(n, list.indexOf(n))).join('') + '</div>' +
@@ -968,12 +1502,52 @@
       state.profile.isPublic = $('#is-public').checked;
       save(); toast(['Perfil guardado.']);
     });
+    el.querySelectorAll('[data-accept-gift]').forEach(b => b.addEventListener('click', () =>
+      withSocialBusy(async () => {
+        const giftId = b.dataset.acceptGift;
+        const gift = state.social.inbox.find(g => g.id === giftId);
+        // Regalo real (id numérico del servidor) con sesión: sincronizar
+        // -> aceptar_regalo (suma al inventario en servidor una sola
+        // vez) -> adoptar partida/versión -> registrar lo social y
+        // quitarlo de la bandeja. No se suma también en local.
+        if (isRealSocial() && /^\d+$/.test(giftId)) {
+          const sync = await syncBeforeRemote();
+          if (!sync.ok) return;
+          const remote = await S.acceptGiftRemote(giftId);
+          if (!remote.ok) {
+            if (remote.reason === 'ya-aceptado') {
+              L.recordRemoteGiftAccepted(state, gift || giftId, Date.now());
+              save(); render();
+            } else if (remote.reason === 'no-encontrado') {
+              state.social.inbox = state.social.inbox.filter(g => g.id !== giftId);
+              save(); render();
+            }
+            toast([remote.msg || 'No se pudo aceptar el regalo.']);
+            return;
+          }
+          await adoptRemoteResult(remote, sync.friendCode);
+          const entry = gift || { id: giftId, kind: remote.kind,
+            itemId: remote.itemId, phraseId: remote.phraseId, fromName: 'Un vecino' };
+          const record = L.recordRemoteGiftAccepted(state, entry, Date.now());
+          toast(record.msgs.length ? record.msgs : [remote.msg]);
+          save(); render();
+          return;
+        }
+        // Sin sesión, o regalo de ejemplo guardado de antes de entrar:
+        // se acepta en local y la lógica suma una sola vez.
+        const local = L.acceptGift(state, giftId, Date.now());
+        toast(local.msgs);
+        if (local.ok) { save(); render(); }
+      })));
     el.querySelectorAll('[data-visit]').forEach(b => b.addEventListener('click', () =>
       openVisit(list[+b.dataset.visit])));
-    el.querySelectorAll('[data-unblock]').forEach(b => b.addEventListener('click', () => {
+    el.querySelectorAll('[data-unblock]').forEach(b => b.addEventListener('click', async () => {
       const id = b.dataset.unblock;
+      if (isRealSocial()) {
+        const remote = await S.unblockRemote(id);
+        if (!remote.ok) { toast([remote.msg]); return; }
+      }
       L.unblockProfile(state, id);
-      if (isRealSocial()) S.unblockRemote(id);
       neighbors = null;
       toast(['Desbloqueado. Podrás volver a visitarlo.']);
       save(); render();
@@ -982,34 +1556,45 @@
   function openVisit(n) {
     const stage = D.STAGES.find(x => x.id === n.stage) || D.STAGES[0];
     const root = $('#modal-root');
-    const tray = L.giftTray(Date.now());
     const fav = state.social.favorites.includes(n.id);
     const hostPet = { name: n.petName, petName: n.petName, color: n.color, stage: n.stage,
       variant: n.variant, accessory: n.accessory };
+    const giftables = L.giftableItems(state).slice(0, 8);
     root.innerHTML = '<div class="modal-back"><div class="modal">' +
-      '<div class="spread"><h2>👋 Rincón de ' + esc(n.petName) + '</h2>' +
+      '<div class="spread"><h2>👋 Habitación de ' + esc(n.petName) + '</h2>' +
       '<button class="btn small ghost" id="visit-close">Cerrar</button></div>' +
       shellFrameHtml(roomHtml(hostPet, 'bien', '¡Hola! Soy ' + n.petName + ' 👋',
-        (n.home && n.home.slots) || {}, { touchable: true }), n.shell || state.shell) +
+        n.home || {}, { touchable: true }), n.shell || state.shell) +
       '<p class="muted">Cascarín de ' + esc(n.nickname) + ' · ' + stage.name + ' ' +
       (D.VARIANTS[n.variant] ? D.VARIANTS[n.variant].name : '') + ' · Nivel ' + n.level +
       '. Estás de visita: puedes dejar gestos, pero no tocar sus cosas.</p>' +
       '<div class="visit-actions">' +
       '<button class="btn primary" id="visit-caress">💗 Caricia</button>' +
-      '<button class="btn" id="visit-favorite">' + (fav ? '⭐ Favorito' : '☆ Añadir a favoritos') + '</button>' +
-      '<button class="btn" data-useful="regar">💧 Regar su planta' +
-      (n.plantThirsty ? ' (tiene sed)' : '') + '</button>' +
-      '<button class="btn" data-useful="snack">🍪 Dejar su snack' +
-      (n.favoriteSnack ? ' (' + esc(n.favoriteSnack) + ')' : '') + '</button></div>' +
+      '<button class="btn" id="visit-favorite">' + (fav ? '⭐ Favorito' : '☆ Añadir a favoritos') + '</button></div>' +
+      '<h3>🤝 Echar una mano (una al día)</h3>' +
+      '<div class="visit-actions">' +
+      D.HELP_ACTIONS.map(h => '<button class="btn" data-useful="' + h.id + '">' +
+        h.icon + ' ' + h.name +
+        (h.id === 'regar' && n.plantThirsty ? ' (su huerto tiene sed)' : '') +
+        (h.id === 'snack' && n.favoriteSnack ? ' (' + esc(n.favoriteSnack) + ')' : '') +
+        '<small class="help-desc">' + esc(h.desc) + '</small></button>').join('') +
+      '</div>' +
       '<h3>🏷️ Dejar una pegatina en su libro</h3><div class="sticker-picker">' +
       D.STICKERS.map(s => '<button class="sticker-btn" data-sticker="' + s.id +
         '" title="' + esc(s.name) + '" aria-label="Pegatina ' + esc(s.name) + '">' +
         s.icon + '<small>' + esc(s.name) + '</small></button>').join('') + '</div>' +
-      '<h3>🎁 Regalo de hoy (sin coste)</h3>' +
-      '<p class="muted">Bandeja de hoy: elige una cosita. Mañana habrá otras.</p>' +
-      '<div class="gift-tray">' +
-      tray.map(g => '<button class="gift-btn" data-gift="' + g.id + '">' + g.icon +
-        '<small>' + esc(g.name) + '</small></button>').join('') + '</div>' +
+      '<h3>🎁 Regalarle algo de verdad</h3>' +
+      '<p class="muted">Decoración, una semilla o comida de tu inventario, con una frase. ' +
+      'Máximo 3 regalos al día y 1 por amigo. En la Tienda también puedes comprar decoración para regalar.</p>' +
+      '<label><strong>Frase</strong><select id="visit-gift-phrase">' +
+      D.GIFT_PHRASES.map(f => '<option value="' + f.id + '">' + esc(f.text) + '</option>').join('') +
+      '</select></label>' +
+      (giftables.length
+        ? '<div class="gift-tray">' + giftables.map(i =>
+            '<button class="gift-btn" data-gift="' + i.kind + ':' + i.itemId + '">' +
+            imgHtml(i.kind === 'decor' ? decorOf(i.itemId) : i, 'gift-img') +
+            '<small>' + esc(i.name) + ' × ' + i.qty + '</small></button>').join('') + '</div>'
+        : '<p class="muted">Ahora mismo no tienes nada que regalar. Compra algo en la Tienda o cultiva en el Huerto.</p>') +
       '<h3>🛡️ Seguridad</h3><div class="row">' +
       '<select id="report-reason" aria-label="Motivo de la denuncia">' +
       '<option value="apodo">Apodo ofensivo</option>' +
@@ -1017,7 +1602,7 @@
       '<option value="otro">Otro motivo</option></select>' +
       '<button class="btn small" id="visit-report">Denunciar</button>' +
       '<button class="btn small danger" id="visit-block">Bloquear</button></div>' +
-      '<p class="muted">Bloquear lo oculta de tu lista y corta los gestos en ambos sentidos.</p>' +
+      '<p class="muted">Bloquear lo oculta de tu lista y corta los gestos y regalos en ambos sentidos.</p>' +
       '</div></div>';
     const close = () => { root.innerHTML = ''; };
     $('#visit-close').addEventListener('click', close);
@@ -1032,8 +1617,33 @@
     // Gesto social con topes diarios: en real manda el servidor; en ejemplo,
     // la lógica local aplica los mismos topes y el vecino devuelve el gesto.
     async function gesture(action, payload, reaction) {
+      return withSocialBusy(async () => {
       if (state.social.blocked.includes(n.id)) {
         toast(['Has bloqueado a este cascarín.']); return;
+      }
+      // Ayuda con sesión: sincronizar -> ayudar_en_visita (el servidor
+      // aplica el efecto al anfitrión y suma las 8 monedas al visitante
+      // solo en las 3 primeras del día) -> adoptar partida/versión si
+      // tocó recompensa -> registrar lo social local. Las monedas no se
+      // suman aquí: ya vienen en la partida adoptada. La Expresión sí
+      // se suma localmente tras el ok, porque el servidor no la toca.
+      if (isRealSocial() && action === 'useful') {
+        const sync = await syncBeforeRemote();
+        if (!sync.ok) return;
+        await S.visit(n.id);
+        const remote = await S.helpRemote(n.id, payload.kind);
+        if (!remote.ok) { toast([remote.msg || 'No se pudo. Vuelve mañana.']); return; }
+        if (remote.partida) await adoptRemoteResult(remote, sync.friendCode);
+        const record = L.recordRemoteHelp(state, n.id, payload.kind,
+          remote.rewarded, Date.now());
+        const msgs = record.msgs.slice();
+        if (!remote.rewarded) {
+          msgs.push('Hoy ya no toca recompensa por ayudar, pero tu ayuda cuenta.');
+        }
+        toast(msgs.length ? msgs : [remote.msg]);
+        react(reaction);
+        save(); renderSync();
+        return;
       }
       let remote = null;
       if (isRealSocial()) {
@@ -1048,22 +1658,21 @@
       else if (remote && remote.msg) toast([remote.msg]);
       react(reaction);
       if (!isRealSocial() && local.ok) {
-        // El vecino de ejemplo devuelve el gesto y queda en tu libro.
         const today = L.dayKey(Date.now());
         const already = state.social.guestbook.some(e =>
           e.nickname === n.nickname && L.dayKey(e.at) === today);
         if (!already) {
           const back = action === 'sticker'
             ? { nickname: n.nickname, gesture: 'sticker', sticker: payload.stickerId }
-            : action === 'gift'
-              ? { nickname: n.nickname, gesture: 'gift', gift: payload.giftId }
-              : action === 'useful'
-                ? { nickname: n.nickname, gesture: 'useful-' + payload.kind }
-                : { nickname: n.nickname, gesture: 'caress' };
+            : action === 'useful'
+              ? { nickname: n.nickname, gesture: 'useful-' + payload.kind }
+              : { nickname: n.nickname, gesture: 'caress' };
           L.receiveGesture(state, back, Date.now());
         }
+        if (action === 'useful' && payload.kind === 'regar') n.plantThirsty = false;
       }
       save();
+      });
     }
     $('#visit-caress').addEventListener('click', () =>
       gesture('caress', {}, 'Prrr… ¡gracias por la caricia! 💗'));
@@ -1073,16 +1682,18 @@
       const s = D.STICKERS.find(x => x.id === b.dataset.sticker);
       gesture('sticker', { stickerId: s.id }, '¡Qué pegatina tan bonita! ' + s.icon);
     }));
-    root.querySelectorAll('.gift-btn').forEach(b => b.addEventListener('click', () => {
-      root.querySelectorAll('.gift-btn').forEach(x => x.classList.remove('selected'));
-      b.classList.add('selected');
-      const g = D.GIFTS.find(x => x.id === b.dataset.gift);
-      gesture('gift', { giftId: g.id }, '¡Un regalo! ' + g.icon + ' Gracias.');
+    root.querySelectorAll('.gift-btn').forEach(b => b.addEventListener('click', async () => {
+      const [kind, itemId] = b.dataset.gift.split(':');
+      const sent = await sendGiftTo(n, kind, itemId, $('#visit-gift-phrase').value, false);
+      if (sent) {
+        b.classList.add('selected');
+        const info = L.giftItemInfo(kind, itemId);
+        react('¡Un regalo! ' + (info ? info.icon : '🎁') + ' Muchas gracias.');
+      }
     }));
     root.querySelectorAll('[data-useful]').forEach(b => b.addEventListener('click', () => {
-      const kind = b.dataset.useful;
-      gesture('useful', { kind },
-        kind === 'regar' ? 'Mi planta te lo agradece 💧🌱' : '¡Mi snack favorito! 🍪');
+      const help = D.HELP_ACTIONS.find(h => h.id === b.dataset.useful);
+      gesture('useful', { kind: help.id }, help.reaction);
     }));
     $('#visit-favorite').addEventListener('click', e => {
       const res = L.toggleFavorite(state, n.id);
@@ -1092,15 +1703,25 @@
     });
     $('#visit-report').addEventListener('click', async () => {
       const reason = $('#report-reason').value;
+      if (isRealSocial()) {
+        const remote = await S.reportRemote(n.id, reason);
+        if (!remote.ok) { toast([remote.msg]); return; }
+        L.reportProfile(state, n.id, reason, Date.now());
+        toast(['Denuncia enviada. Gracias por cuidar la comunidad.']);
+        save();
+        return;
+      }
       const local = L.reportProfile(state, n.id, reason, Date.now());
-      if (isRealSocial()) await S.reportRemote(n.id, reason);
       toast(local.ok ? ['Denuncia enviada. Gracias por cuidar la comunidad.'] : local.msgs);
       save();
     });
     $('#visit-block').addEventListener('click', async () => {
-      if (!confirm('¿Bloquear a ' + n.petName + '? No lo verás en tu lista y no podréis dejaros gestos.')) return;
+      if (!confirm('¿Bloquear a ' + n.petName + '? No lo verás en tu lista y no podréis dejaros gestos ni regalos.')) return;
+      if (isRealSocial()) {
+        const remote = await S.blockRemote(n.id);
+        if (!remote.ok) { toast([remote.msg]); return; }
+      }
       L.blockProfile(state, n.id);
-      if (isRealSocial()) await S.blockRemote(n.id);
       neighbors = null;
       toast(['Bloqueado. No volverás a verlo en tu lista.']);
       save(); close(); render();

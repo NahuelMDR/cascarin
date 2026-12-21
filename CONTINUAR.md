@@ -52,6 +52,15 @@ plantillas de incidencias de `.github/ISSUE_TEMPLATE/`.
       código de amigo; libro de visitas; bloquear y comprobar que corta
       los gestos en ambos sentidos; denunciar; apodo con enlace o vetado
       rechazado también en servidor.
+- [ ] B1.1 en real: inventario y colocación libre en el móvil (arrastrar
+      con el dedo, nada cortado a 320-390 px), PNG de decoración y
+      accesorios cargando, regalar decoración/semilla/comida entre dos
+      cuentas (bandeja, aceptar sin duplicar, topes 3/día y 1 por amigo,
+      bloqueo), comprar para regalar y las 4 ayudas de visita con su
+      efecto en el anfitrión, comprobando que no hay doble cobro ni
+      doble suma y que tras cada acción se puede seguir guardando sin
+      conflicto de versión (el contrato ya está reconciliado y probado
+      contra un Supabase falso en `tests/remote-flow.test.js`).
 - [ ] Comprobar que un visitante no puede modificar la partida ajena
       (RLS/RPC), que la escritura directa en tablas sociales falla y que
       no se ve ningún correo. Lista completa al final de
@@ -93,6 +102,8 @@ verificación en móvil y actualización de `ESTADO.md`.
 ```bash
 python3 -m http.server 8000   # http://localhost:8000, modo local sin cuentas
 node tests/logic.test.js      # pruebas de lógica
+node tests/smoke-b11.js       # humo B1.1 en jsdom (modo local)
+node tests/remote-flow.test.js # flujo remoto contra un Supabase falso
 ```
 
 Para probar la sincronización en local, rellena `js/config.js` y añade

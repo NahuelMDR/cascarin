@@ -1,7 +1,8 @@
-.item{display:flex;gap:10px;align-items:center;background:var(--soft);
+.item{display:flex;gap:10px;align-items:center;min-width:0;background:var(--soft);
 border:1px solid var(--line);border-radius:16px;padding:10px}
 .item .ic{font-size:30px;line-height:1}
-.item .info{flex:1;min-width:0}
+.item .info{flex:1;min-width:0;overflow-wrap:anywhere}
+.item .btn{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .item .name{font-weight:800}
 .item .desc{font-size:13px;color:var(--muted)}
 .item .price{font-weight:800;white-space:nowrap}
@@ -17,13 +18,13 @@ color:#fff;padding:12px;min-height:128px;display:flex;flex-direction:column;gap:
 .plot .btn{padding:5px 10px;font-size:13px}
 .mission{display:flex;gap:10px;align-items:center;padding:10px 0;border-bottom:1px dashed var(--line)}
 .mission:last-child{border-bottom:0}
-.mission .info{flex:1}
-.trait-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.mission .info{flex:1;min-width:0}
+.trait-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media(max-width:420px){.trait-grid{grid-template-columns:1fr}}
 .trait{background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:12px}
 .trait.locked{opacity:.65;text-align:center}
-.collection{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
-@media(max-width:520px){.collection{grid-template-columns:repeat(4,1fr)}}
+.collection{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+@media(max-width:520px){.collection{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .form-cell{background:var(--soft);border:1px solid var(--line);border-radius:14px;
 padding:8px 2px;text-align:center;font-size:11px;font-weight:700}
 .form-cell .ic{font-size:26px;display:block}

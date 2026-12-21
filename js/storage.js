@@ -9,17 +9,70 @@
   // catálogo del cliente (data.js). Sin texto libre entre jugadores.
   const STICKER_IDS = ['sello-brote', 'sello-sol', 'sello-corazon', 'sello-estrella', 'sello-flor', 'sello-luna', 'sello-arcoiris', 'sello-hoja'];
   const GIFT_IDS = ['ramito', 'galleta-casera', 'concha', 'piedra-pintada', 'tarrito-miel', 'pluma', 'semilla-sorpresa', 'postal'];
-  const USEFUL_KINDS = ['regar', 'snack'];
+  const USEFUL_KINDS = ['regar', 'snack', 'ordenar', 'jugar'];
+  // B1.1: regalos de verdad y ayudas. Listas cerradas espejo de data.js.
+  const GIFT_KINDS = ['decor', 'semilla', 'comida'];
+  const GIFT_PHRASE_IDS = ['frase-carino', 'frase-suerte', 'frase-gracias',
+    'frase-alegria', 'frase-pensando', 'frase-sin-motivo'];
+  // RPC reales de B1.1 en supabase/schema.sql (contrato cliente↔servidor):
+  //   enviar_regalo(destinatario uuid, tipo text, item_id text,
+  //     cantidad integer, frase_id text, comprado boolean) -> jsonb
+  //     tipo: decoracion|semilla|comida; cantidad siempre 1. El servidor
+  //     descuenta del inventario o cobra las monedas sobre la partida
+  //     GUARDADA y devuelve {ok, motivo, mensaje, regalo_id,
+  //     precio_pagado, enviados_hoy, restantes_hoy, partida,
+  //     version_partida}. Topes: 3/día y 1 por amigo/día, con bloqueos.
+  //   aceptar_regalo(regalo_id bigint) -> jsonb: suma al inventario en
+  //     servidor una sola vez y devuelve {ok, motivo, mensaje, tipo,
+  //     item_id, frase_id, partida, version_partida}.
+  //   bandeja_regalos() -> jsonb [{regalo_id, remitente_id,
+  //     apodo_remitente, tipo, item_id, cantidad, frase_id, comprado,
+  //     dia, creado_en}]
+  //   ayudar_en_visita(anfitrion uuid, accion text) -> jsonb
+  //     accion: regar_huerto|snack|ordenar_rincon|jugar. Aplica el efecto
+  //     al anfitrión y suma las 8 monedas AL VISITANTE en servidor solo
+  //     en las 3 primeras ayudas del día; devuelve {ok, mensaje, accion,
+  //     toca_recompensa, recompensa_monedas, rewarded, ayudas_hoy,
+  //     efecto, partida, version_partida} (partida y versión solo si
+  //     tocó recompensa; si no, vienen a null).
+  // Clave del contrato: hay que sincronizar (push) ANTES de
+  // enviar/aceptar/ayudar, porque el servidor opera sobre la partida
+  // guardada, y después adoptar {partida, version_partida} antes de
+  // seguir guardando, porque la RPC sube la versión. Con sesión remota
+  // el cliente NO descuenta, cobra ni suma localmente: lo hace el
+  // servidor. app.js sigue ese orden; esta capa solo traduce.
+  const RPC = {
+    sendRealGift: 'enviar_regalo',
+    giftInbox: 'bandeja_regalos',
+    acceptGift: 'aceptar_regalo',
+    helpVisit: 'ayudar_en_visita'
+  };
+  // El cliente llama «decor» a la decoración y «regar»/«ordenar» a dos
+  // ayudas; el servidor usa los nombres canónicos de la derecha.
+  const GIFT_KIND_TO_SERVER = { decor: 'decoracion', semilla: 'semilla', comida: 'comida' };
+  const GIFT_KIND_FROM_SERVER = { decoracion: 'decor', decor: 'decor', semilla: 'semilla', comida: 'comida' };
+  const HELP_TO_SERVER = { regar: 'regar_huerto', snack: 'snack', ordenar: 'ordenar_rincon', jugar: 'jugar' };
   const REPORT_REASONS = ['apodo', 'comportamiento', 'otro'];
   // Topes diarios (Europe/Madrid), espejo de los del servidor.
-  const LIMITS = { giftsPerDay: 5, caressesPerDay: 10, rewardedUsefulPerDay: 3 };
+  const LIMITS = { giftsPerDay: 5, realGiftsPerDay: 3, caressesPerDay: 10, rewardedUsefulPerDay: 3 };
   const REASON_MESSAGES = {
     'sin-sesion': 'Entra con Google para hacerlo de verdad.',
     'uno-mismo': 'No puedes hacerlo contigo mismo.',
     'no-disponible': 'Ese cascarín no recibe visitas ahora mismo.',
     'no-permitido': 'Ese gesto no está permitido.',
     'ya-hoy': 'Ya lo has hecho hoy con este cascarín. Vuelve mañana.',
-    'tope-dia': 'Ya has llegado al tope de hoy. Vuelve mañana.'
+    'tope-dia': 'Ya has llegado al tope de hoy. Vuelve mañana.',
+    'cantidad-no-valida': 'Solo se puede regalar una cosa cada vez.',
+    'no-se-puede-comprar': 'Eso no se puede comprar para regalar; sale de tu inventario.',
+    'sin-inventario': 'No tienes eso en tu inventario.',
+    'sin-monedas': 'No tienes monedas suficientes para comprarlo.',
+    'sin-partida': 'Primero sincroniza tu partida y vuelve a intentarlo.',
+    'no-encontrado': 'Ese regalo ya no está en tu bandeja.',
+    'ya-aceptado': 'Ese regalo ya lo habías aceptado.',
+    'inventario-lleno': 'Tu inventario está llenísimo de eso.',
+    'bloqueado': 'Has bloqueado a este cascarín.',
+    'formato': 'Ese código no tiene el formato CAS-XXXX.',
+    'rpc': 'No se pudo hacer. Inténtalo otra vez en un rato.'
   };
   const cfg = root.CASCARIN_CONFIG || {};
   const configured = /^https:\/\/.+\.supabase\.co$/.test(cfg.SUPABASE_URL || '') &&
@@ -29,7 +82,7 @@
   const emit = () => listeners.forEach(fn => { try { fn(status()); } catch (e) {} });
   const logic = () => root.TamaLogic || {};
   function status() {
-    return { configured, user, syncState,
+    return { configured, user, syncState, remoteVersion,
       label: !configured ? 'Modo local (sin Supabase configurado)'
         : !user ? 'Sin sesión: entra con Google para sincronizar'
         : syncState === 'sincronizado' ? 'Sincronizado con tu cuenta'
@@ -62,7 +115,7 @@
       provider: 'google',
       options: { redirectTo: location.origin + location.pathname }
     });
-    return error ? { ok: false, msg: error.message } : { ok: true };
+    return error ? { ok: false, msg: 'No se pudo entrar con Google. Inténtalo otra vez.' } : { ok: true };
   }
   async function signOut() { if (client) await client.auth.signOut(); user = null; remoteVersion = 0; emit(); }
   // Descarga la partida remota. Devuelve {state, version} o null.
@@ -104,6 +157,17 @@
     }
     remoteVersion = next; syncState = 'sincronizado'; emit();
     return { ok: true, profile: await pushProfileSafe(state) };
+  }
+  // Adopta la versión que devuelve una RPC B1.1 (version_partida) para
+  // que el siguiente guardado no choque ni pise lo que hizo el servidor.
+  // Solo mueve el contador: la partida la adopta app.js con normalize().
+  function adoptRemoteVersion(version) {
+    const n = Number(version);
+    if (!Number.isInteger(n) || n < 0) return false;
+    remoteVersion = n;
+    syncState = 'sincronizado';
+    emit();
+    return true;
   }
   async function pushProfileSafe(state) {
     try { return await pushProfile(state); }
@@ -164,7 +228,7 @@
       delete row.friend_code;
       ({ data, error } = await client.from('profiles').upsert(row).select('id').single());
     }
-    if (error) return { ok: false, msg: error.message || 'No se pudo actualizar tu perfil público.' };
+    if (error) return { ok: false, msg: 'No se pudo actualizar tu perfil público.' };
     return { ok: true, friendCode: (data && data.friend_code) || wanted || null };
   }
   function mapNeighbor(p) {
@@ -176,6 +240,7 @@
       level: snap.level, accessory: snap.accessory,
       mood: snap.mood, home: snap.home || null, shell: snap.shell || null,
       favoriteSnack: snap.favoriteSnack || null,
+      plantThirsty: !!snap.plantThirsty,
       snapshot: snap
     };
   }
@@ -206,27 +271,57 @@
     }
     if (!client || !user) return { ok: false, reason: 'sin-sesion', msg: REASON_MESSAGES['sin-sesion'] };
     const { data, error } = await client.rpc('find_by_code', { code: normalized });
-    if (error) return { ok: false, msg: error.message };
+    if (error) return { ok: false, reason: 'rpc', msg: REASON_MESSAGES.rpc };
     if (!data) return { ok: false, reason: 'no-encontrado', msg: 'No se ha encontrado ningún cascarín con ese código.' };
     return { ok: true, neighbor: mapNeighbor(data), data };
   }
   async function visit(targetId) {
     if (!client || !user) return { ok: false, msg: 'Entra con Google para visitar de verdad.' };
     const { data, error } = await client.rpc('visit_pet', { target: targetId });
-    if (error) return { ok: false, msg: error.message };
+    if (error) return { ok: false, reason: 'rpc', msg: REASON_MESSAGES.rpc };
     return { ok: true, data };
   }
-  // Traduce la respuesta {ok,reason,rewarded?} de una RPC social a
-  // {ok,reason?,msg,rewarded?,data} con mensaje en castellano.
+  // Traduce la respuesta de una RPC social a un resultado uniforme.
+  // Entiende el contrato B1 ({ok, reason, rewarded}) y el B1.1
+  // ({ok, motivo, mensaje, toca_recompensa, partida, version_partida…}):
+  // el mensaje en castellano del servidor manda si viene; si no, se
+  // traduce el motivo. Expone partida/versionPartida para que app.js
+  // adopte el estado que dejó el servidor antes de seguir guardando.
   function rpcResult(data, error, okMsg) {
-    if (error) return { ok: false, msg: error.message };
-    const out = (data && typeof data === 'object') ? data : { ok: true };
+    if (error) return { ok: false, reason: 'rpc', rewarded: false, msg: REASON_MESSAGES.rpc };
+    const out = (data && typeof data === 'object' && !Array.isArray(data)) ? data : { ok: true };
+    const reason = out.motivo || out.reason || null;
+    const rewarded = !!(out.toca_recompensa != null ? out.toca_recompensa : out.rewarded);
+    const base = {
+      ok: !!out.ok,
+      reason: out.ok ? null : reason,
+      rewarded: out.ok ? rewarded : false,
+      tocaRecompensa: out.ok ? rewarded : false,
+      recompensaMonedas: Number(out.recompensa_monedas) || 0,
+      partida: out.partida || null,
+      versionPartida: out.version_partida != null ? out.version_partida : null,
+      regaloId: out.regalo_id != null ? String(out.regalo_id) : null,
+      precioPagado: out.precio_pagado != null ? out.precio_pagado : null,
+      enviadosHoy: out.enviados_hoy != null ? out.enviados_hoy : null,
+      restantesHoy: out.restantes_hoy != null ? out.restantes_hoy : null,
+      ayudasHoy: out.ayudas_hoy != null ? out.ayudas_hoy : null,
+      accion: out.accion || null,
+      efecto: out.efecto || null,
+      kind: GIFT_KIND_FROM_SERVER[out.tipo] || null,
+      itemId: out.item_id || null,
+      phraseId: out.frase_id || null,
+      data: out
+    };
     if (out.ok) {
-      return { ok: true, msg: okMsg, rewarded: !!out.rewarded, data: out };
+      // La RPC subió la versión de la partida guardada: se adopta ya,
+      // antes de que cualquier guardado pendiente pueda pisarla.
+      if (base.versionPartida != null) adoptRemoteVersion(base.versionPartida);
+      return Object.assign(base, { msg: out.mensaje || okMsg });
     }
-    return { ok: false, reason: out.reason || null, rewarded: false,
-      msg: REASON_MESSAGES[out.reason] || 'No se pudo hacer. Inténtalo otra vez.',
-      data: out };
+    return Object.assign(base, {
+      msg: out.mensaje || REASON_MESSAGES[reason] ||
+        'No se pudo hacer. Inténtalo otra vez.'
+    });
   }
   async function caress(targetId) {
     if (!client || !user) return { ok: false, msg: 'Entra con Google para dejar una caricia de verdad.' };
@@ -250,12 +345,8 @@
       const { data, error } = await client.rpc('send_gift', { target: targetId, gift: item });
       return rpcResult(data, error, 'Regalo dejado. ¡Qué detalle!');
     }
-    if (action === 'useful') {
-      if (!USEFUL_KINDS.includes(item)) return { ok: false, reason: 'no-permitido', msg: REASON_MESSAGES['no-permitido'] };
-      const { data, error } = await client.rpc('useful_visit', { target: targetId, kind: item });
-      return rpcResult(data, error, item === 'regar'
-        ? 'Has regado su planta. ¡Gracias por la ayuda!'
-        : 'Le has dejado un snack. ¡Qué rico!');
+    if (action === 'useful' || action === 'help') {
+      return helpRemote(targetId, item);
     }
     return { ok: false, reason: 'no-permitido', msg: REASON_MESSAGES['no-permitido'] };
   }
@@ -282,8 +373,83 @@
   async function guestbookRemote() {
     if (!client || !user) return { ok: false, reason: 'sin-sesion', msg: REASON_MESSAGES['sin-sesion'], items: [] };
     const { data, error } = await client.rpc('my_guestbook');
-    if (error) return { ok: false, msg: error.message, items: [] };
+    if (error) return { ok: false, reason: 'rpc', msg: 'No se pudo mirar tu libro de visitas.', items: [] };
     return { ok: true, items: Array.isArray(data) ? data : [] };
+  }
+  // ── B1.1: regalos de verdad y ayudas (RPC reales de arriba) ─────────────
+  // El servidor aplica topes (3 regalos/día, 1 por amigo, 1 ayuda por
+  // anfitrión y recompensa solo en las 3 primeras) y bloqueos, y es
+  // quien descuenta/cobra/suma sobre la partida guardada. Aquí solo se
+  // valida la lista cerrada y se traducen nombres y respuesta; el orden
+  // sincronizar-antes / adoptar-después lo lleva app.js.
+  async function sendRealGiftRemote(targetId, gift) {
+    if (!client || !user) return { ok: false, reason: 'sin-sesion', msg: REASON_MESSAGES['sin-sesion'] };
+    const g = gift || {};
+    if (!GIFT_KINDS.includes(g.kind) || !g.itemId || !GIFT_PHRASE_IDS.includes(g.phraseId)) {
+      return { ok: false, reason: 'no-permitido', msg: REASON_MESSAGES['no-permitido'] };
+    }
+    const { data, error } = await client.rpc(RPC.sendRealGift, {
+      destinatario: targetId,
+      tipo: GIFT_KIND_TO_SERVER[g.kind],
+      item_id: g.itemId,
+      cantidad: 1,
+      frase_id: g.phraseId,
+      comprado: !!g.buy
+    });
+    if (error) return { ok: false, reason: 'rpc', msg: 'No se pudo enviar el regalo. Inténtalo otra vez en un rato.' };
+    return rpcResult(data, null, 'Regalo enviado. ¡Qué detalle!');
+  }
+  // Bandeja propia mapeada al formato del cliente: regalo_id -> id
+  // (texto, para el DOM y la lógica), apodo_remitente -> fromName,
+  // tipo decoracion -> kind decor, creado_en -> at.
+  async function giftInboxRemote() {
+    if (!client || !user) return { ok: false, reason: 'sin-sesion', msg: REASON_MESSAGES['sin-sesion'], items: [] };
+    const { data, error } = await client.rpc(RPC.giftInbox);
+    if (error) return { ok: false, reason: 'rpc', msg: 'No se pudo mirar tu bandeja de regalos.', items: [] };
+    const rows = Array.isArray(data) ? data : [];
+    const items = rows.map(r => {
+      const at = r.creado_en ? new Date(r.creado_en).getTime() : NaN;
+      return {
+        id: r.regalo_id != null ? String(r.regalo_id) : '',
+        fromId: r.remitente_id || '',
+        fromName: r.apodo_remitente || 'Un vecino',
+        kind: GIFT_KIND_FROM_SERVER[r.tipo] || null,
+        itemId: r.item_id || null,
+        cantidad: Number(r.cantidad) || 1,
+        phraseId: GIFT_PHRASE_IDS.includes(r.frase_id) ? r.frase_id : GIFT_PHRASE_IDS[0],
+        comprado: !!r.comprado,
+        dia: r.dia || null,
+        at: Number.isFinite(at) ? at : Date.now()
+      };
+    }).filter(r => r.id && GIFT_KINDS.includes(r.kind) && r.itemId);
+    return { ok: true, items };
+  }
+  async function acceptGiftRemote(giftId) {
+    if (!client || !user) return { ok: false, reason: 'sin-sesion', msg: REASON_MESSAGES['sin-sesion'] };
+    // regalo_id es bigint en el servidor: los ids locales de ejemplo
+    // («ejemplo-…») no existen allí y no deben llegar a la RPC.
+    const id = Number(giftId);
+    if (!Number.isInteger(id) || id <= 0) {
+      return { ok: false, reason: 'no-encontrado', msg: REASON_MESSAGES['no-encontrado'] };
+    }
+    const { data, error } = await client.rpc(RPC.acceptGift, { regalo_id: id });
+    if (error) return { ok: false, reason: 'rpc', msg: 'No se pudo aceptar el regalo. Inténtalo otra vez en un rato.' };
+    return rpcResult(data, null, 'Regalo guardado en tu inventario.');
+  }
+  const HELP_MESSAGES = {
+    regar: 'Has regado su huerto. ¡Gracias por la ayuda!',
+    snack: 'Le has dejado un snack. ¡Qué rico!',
+    ordenar: 'Has ordenado su rincón. ¡Queda reluciente!',
+    jugar: 'Habéis jugado un rato. ¡Qué bien lo ha pasado!'
+  };
+  async function helpRemote(targetId, kind) {
+    if (!client || !user) return { ok: false, reason: 'sin-sesion', msg: REASON_MESSAGES['sin-sesion'] };
+    if (!USEFUL_KINDS.includes(kind)) return { ok: false, reason: 'no-permitido', msg: REASON_MESSAGES['no-permitido'] };
+    const { data, error } = await client.rpc(RPC.helpVisit, {
+      anfitrion: targetId, accion: HELP_TO_SERVER[kind]
+    });
+    if (error) return { ok: false, reason: 'rpc', msg: 'No se pudo echar una mano. Inténtalo otra vez en un rato.' };
+    return rpcResult(data, null, HELP_MESSAGES[kind]);
   }
   // ── Modo local: gestos simulados con los mismos topes ─────────────────────
   function todayKey() {
@@ -351,9 +517,7 @@
       if (social.useful[targetId]) return done(false, 'Ya le has echado una mano hoy. Vuelve mañana.', { reason: 'ya-hoy', rewarded: false });
       const rewarded = social.usefulDone < LIMITS.rewardedUsefulPerDay;
       social.useful[targetId] = item; social.usefulDone += 1; saveLocalSocial(social);
-      return done(true, (item === 'regar'
-        ? 'Has regado su planta. ¡Gracias por la ayuda!'
-        : 'Le has dejado un snack. ¡Qué rico!') + ' (ejemplo local)', { rewarded });
+      return done(true, HELP_MESSAGES[item] + ' (ejemplo local)', { rewarded });
     }
     if (action === 'caress' || action === 'caricia') {
       const legacy = localVisits();
@@ -382,9 +546,12 @@
     return localGesture('caress', id);
   }
   root.CascarinStorage = { status, init, loadLocal, saveLocal, signInGoogle, signOut,
-    pullRemote, pushRemote, pushProfile, listNeighbors, findByCode, visit, caress,
+    pullRemote, pushRemote, pushProfile, adoptRemoteVersion,
+    listNeighbors, findByCode, visit, caress,
     socialRemote, blockRemote, unblockRemote, reportRemote, guestbookRemote,
+    sendRealGiftRemote, giftInboxRemote, acceptGiftRemote, helpRemote, RPC,
+    GIFT_KIND_TO_SERVER, GIFT_KIND_FROM_SERVER, HELP_TO_SERVER,
     localGesture, localCaress, normalizeFriendCode,
-    STICKER_IDS, GIFT_IDS, USEFUL_KINDS, REPORT_REASONS, LIMITS,
+    STICKER_IDS, GIFT_IDS, USEFUL_KINDS, GIFT_KINDS, GIFT_PHRASE_IDS, REPORT_REASONS, LIMITS,
     onStatus: fn => listeners.push(fn) };
 })(typeof self !== 'undefined' ? self : this);

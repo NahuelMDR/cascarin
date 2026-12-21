@@ -19,12 +19,12 @@
     fertilizer:{id:'fertilizer',name:'Abono mágico',icon:'✨',price:14,sell:5,desc:'Adelanta un cultivo 45 minutos.'}
   };
   const ACCESSORIES = [
-    {id:'lazo',name:'Lazo',icon:'🎀',price:45,sell:18},
-    {id:'gorra',name:'Gorra',icon:'🧢',price:60,sell:24},
-    {id:'gafas',name:'Gafas de sol',icon:'🕶️',price:80,sell:32},
-    {id:'bufanda',name:'Bufanda',icon:'🧣',price:70,sell:28},
-    {id:'corona',name:'Corona',icon:'👑',price:180,sell:72},
-    {id:'flor',name:'Flor',icon:'🌸',price:35,sell:14}
+    {id:'lazo',name:'Lazo',icon:'🎀',price:45,sell:18,img:'assets/accesorios/lazo.png'},
+    {id:'gorra',name:'Gorra',icon:'🧢',price:60,sell:24,img:'assets/accesorios/gorra.png'},
+    {id:'gafas',name:'Gafas de sol',icon:'🕶️',price:80,sell:32,img:'assets/accesorios/gafas.png'},
+    {id:'bufanda',name:'Bufanda',icon:'🧣',price:70,sell:28,img:'assets/accesorios/bufanda.png'},
+    {id:'corona',name:'Corona',icon:'👑',price:180,sell:72,img:'assets/accesorios/corona.png'},
+    {id:'flor',name:'Flor',icon:'🌸',price:35,sell:14,img:'assets/accesorios/flor.png'}
   ];
   const CROPS = {
     lechuga:{id:'lechuga',name:'Lechuga',icon:'🥬',seedPrice:4,sell:5,minutes:3,yield:3},
@@ -146,27 +146,28 @@
     {id:'ventana-lluvia',slot:'ventana',name:'Ventana de lluvia suave',icon:'🌦️',price:45,sell:18,look:{a:'#c3d4e6',b:'#eef4fa'}},
     {id:'ventana-bosque',slot:'ventana',name:'Ventana al bosque',icon:'🌳',price:65,sell:26,look:{a:'#cdeecb',b:'#8fd0a0'}},
     {id:'ventana-aurora',slot:'ventana',name:'Ventana de aurora',icon:'🌠',price:150,sell:60,look:{a:'#2c3e70',b:'#7fe0c3'}},
-    // Resto de huecos: look {} y se pinta el icono.
-    {id:'mueble-banquito',slot:'mueble',name:'Banquito de madera',icon:'🪑',price:0,sell:0,look:{}},
-    {id:'mueble-sillon',slot:'mueble',name:'Sillón de lectura',icon:'🛋️',price:75,sell:30,look:{}},
-    {id:'mueble-estanteria',slot:'mueble',name:'Estantería de cuentos',icon:'📚',price:85,sell:34,look:{}},
-    {id:'mueble-escritorio',slot:'mueble',name:'Escritorio redondo',icon:'💻',price:90,sell:36,look:{}},
-    {id:'luz-velita',slot:'luz',name:'Velita tranquila',icon:'🕯️',price:0,sell:0,look:{}},
-    {id:'luz-lampara-papel',slot:'luz',name:'Lámpara de papel',icon:'🏮',price:30,sell:12,look:{}},
-    {id:'luz-guirnalda',slot:'luz',name:'Guirnalda de luces',icon:'✨',price:50,sell:20,look:{}},
-    {id:'luz-farolito-luna',slot:'luz',name:'Farolito de luna',icon:'🌙',price:80,sell:32,look:{}},
-    {id:'planta-brote',slot:'planta',name:'Brote en maceta',icon:'🌱',price:0,sell:0,look:{}},
-    {id:'planta-helecho',slot:'planta',name:'Helecho frondoso',icon:'🪴',price:30,sell:12,look:{}},
-    {id:'planta-flores',slot:'planta',name:'Maceta de flores',icon:'🌸',price:50,sell:20,look:{}},
-    {id:'planta-olivo',slot:'planta',name:'Olivo en miniatura',icon:'🫒',price:85,sell:34,look:{}},
-    {id:'cuadro-hoja',slot:'cuadro',name:'Cuadro de una hoja',icon:'🖼️',price:0,sell:0,look:{}},
-    {id:'cuadro-sol',slot:'cuadro',name:'Cuadro del sol naciente',icon:'🌅',price:35,sell:14,look:{}},
-    {id:'cuadro-rio',slot:'cuadro',name:'Mapa del río',icon:'🗺️',price:65,sell:26,look:{}},
-    {id:'cuadro-cometa',slot:'cuadro',name:'Cuadro del cometa',icon:'☄️',price:90,sell:36,look:{}},
-    {id:'alfombra-lana',slot:'alfombra',name:'Alfombra de lana',icon:'🧶',price:0,sell:0,look:{}},
-    {id:'alfombra-olas',slot:'alfombra',name:'Alfombra de olas',icon:'🌊',price:30,sell:12,look:{}},
-    {id:'alfombra-flores',slot:'alfombra',name:'Alfombra de flores',icon:'🌼',price:55,sell:22,look:{}},
-    {id:'alfombra-arcoiris',slot:'alfombra',name:'Alfombra arcoíris',icon:'🌈',price:85,sell:34,look:{}}
+    // Resto de tipos: colocación libre en la habitación, con imagen PNG
+    // (img) y el icono como reserva si el archivo aún no existe.
+    {id:'mueble-banquito',slot:'mueble',name:'Banquito de madera',icon:'🪑',price:0,sell:0,look:{},img:'assets/decor/mueble-banquito.png'},
+    {id:'mueble-sillon',slot:'mueble',name:'Sillón de lectura',icon:'🛋️',price:75,sell:30,look:{},img:'assets/decor/mueble-sillon.png'},
+    {id:'mueble-estanteria',slot:'mueble',name:'Estantería de cuentos',icon:'📚',price:85,sell:34,look:{},img:'assets/decor/mueble-estanteria.png'},
+    {id:'mueble-escritorio',slot:'mueble',name:'Escritorio redondo',icon:'💻',price:90,sell:36,look:{},img:'assets/decor/mueble-escritorio.png'},
+    {id:'luz-velita',slot:'luz',name:'Velita tranquila',icon:'🕯️',price:0,sell:0,look:{},img:'assets/decor/luz-velita.png'},
+    {id:'luz-lampara-papel',slot:'luz',name:'Lámpara de papel',icon:'🏮',price:30,sell:12,look:{},img:'assets/decor/luz-lampara-papel.png'},
+    {id:'luz-guirnalda',slot:'luz',name:'Guirnalda de luces',icon:'✨',price:50,sell:20,look:{},img:'assets/decor/luz-guirnalda.png'},
+    {id:'luz-farolito-luna',slot:'luz',name:'Farolito de luna',icon:'🌙',price:80,sell:32,look:{},img:'assets/decor/luz-farolito-luna.png'},
+    {id:'planta-brote',slot:'planta',name:'Brote en maceta',icon:'🌱',price:0,sell:0,look:{},img:'assets/decor/planta-brote.png'},
+    {id:'planta-helecho',slot:'planta',name:'Helecho frondoso',icon:'🪴',price:30,sell:12,look:{},img:'assets/decor/planta-helecho.png'},
+    {id:'planta-flores',slot:'planta',name:'Maceta de flores',icon:'🌸',price:50,sell:20,look:{},img:'assets/decor/planta-flores.png'},
+    {id:'planta-olivo',slot:'planta',name:'Olivo en miniatura',icon:'🫒',price:85,sell:34,look:{},img:'assets/decor/planta-olivo.png'},
+    {id:'cuadro-hoja',slot:'cuadro',name:'Cuadro de una hoja',icon:'🖼️',price:0,sell:0,look:{},img:'assets/decor/cuadro-hoja.png'},
+    {id:'cuadro-sol',slot:'cuadro',name:'Cuadro del sol naciente',icon:'🌅',price:35,sell:14,look:{},img:'assets/decor/cuadro-sol.png'},
+    {id:'cuadro-rio',slot:'cuadro',name:'Mapa del río',icon:'🗺️',price:65,sell:26,look:{},img:'assets/decor/cuadro-rio.png'},
+    {id:'cuadro-cometa',slot:'cuadro',name:'Cuadro del cometa',icon:'☄️',price:90,sell:36,look:{},img:'assets/decor/cuadro-cometa.png'},
+    {id:'alfombra-lana',slot:'alfombra',name:'Alfombra de lana',icon:'🧶',price:0,sell:0,look:{},img:'assets/decor/alfombra-lana.png'},
+    {id:'alfombra-olas',slot:'alfombra',name:'Alfombra de olas',icon:'🌊',price:30,sell:12,look:{},img:'assets/decor/alfombra-olas.png'},
+    {id:'alfombra-flores',slot:'alfombra',name:'Alfombra de flores',icon:'🌼',price:55,sell:22,look:{},img:'assets/decor/alfombra-flores.png'},
+    {id:'alfombra-arcoiris',slot:'alfombra',name:'Alfombra arcoíris',icon:'🌈',price:85,sell:34,look:{},img:'assets/decor/alfombra-arcoiris.png'}
   ];
   const THEMES = [
     {id:'rincon-sereno',name:'Rincón sereno',desc:'Verdes suaves y luz de papel para descansar.',icon:'🌿',
@@ -229,6 +230,30 @@
     {id:'semilla-sorpresa',name:'Semilla sorpresa',icon:'🌰',desc:'Nadie sabe qué brotará de ella.'},
     {id:'postal',name:'Postal dibujada',icon:'✉️',desc:'Un dibujo hecho a mano, con cariño.'}
   ];
+  // Frases cerradas para regalar de verdad (sin texto libre entre jugadores).
+  const GIFT_PHRASES = [
+    {id:'frase-carino',text:'Con mucho cariño, para tu rincón.'},
+    {id:'frase-suerte',text:'Que te traiga suerte y días bonitos.'},
+    {id:'frase-gracias',text:'Gracias por ser tan buen vecino.'},
+    {id:'frase-alegria',text:'Para alegrarte un poquito el día.'},
+    {id:'frase-pensando',text:'Pensé en ti y quise compartirlo.'},
+    {id:'frase-sin-motivo',text:'Sin motivo, solo porque sí.'}
+  ];
+  // Ayudas de visita: una al día por anfitrión, efecto pequeño y amable.
+  const HELP_ACTIONS = [
+    {id:'regar',name:'Regar su huerto',icon:'💧',
+      desc:'Acelera sus cultivos como el riego propio.',
+      reaction:'¡Mi huerto te lo agradece! 💧🌱'},
+    {id:'snack',name:'Dejarle un snack',icon:'🍪',
+      desc:'Una cosita rica para merendar.',
+      reaction:'¡Qué rico! Muchas gracias 🍪'},
+    {id:'ordenar',name:'Ordenar su rincón',icon:'🧹',
+      desc:'Deja su casa recogida y reluciente.',
+      reaction:'¡Mi rincón luce precioso! ✨'},
+    {id:'jugar',name:'Jugar un rato',icon:'🎈',
+      desc:'Un rato de juegos con su cascarín.',
+      reaction:'¡Qué bien lo hemos pasado! 🎈'}
+  ];
   // Palabras vetadas en apodos (insultos y términos ofensivos comunes). La
   // comparación se hace normalizada en validateNickname(), sin acentos.
   const BANNED_WORDS = [
@@ -240,25 +265,41 @@
   const DEMO_NEIGHBORS = [
     {id:'demo-luna',nickname:'Luna',petName:'Mochi',color:'rosa',stage:'joven',variant:'expresion',level:7,accessory:'lazo',mood:'Contenta',visits:12,
       friendCode:'CAS-7K2P',favoriteSnack:'Batido de fresa',plantThirsty:true,
-      home:{slots:{pared:'pared-atardecer',suelo:'suelo-terracota',ventana:'ventana-sol',mueble:'mueble-sillon',
-        luz:'luz-guirnalda',planta:'planta-flores',cuadro:'cuadro-sol',alfombra:'alfombra-olas'}},
+      home:{slots:{pared:'pared-atardecer',suelo:'suelo-terracota',ventana:'ventana-sol'},
+        placed:[{uid:'obj-1',decorId:'alfombra-olas',x:50,y:83,z:1,flip:false,size:'grande'},
+          {uid:'obj-2',decorId:'cuadro-sol',x:84,y:24,z:2,flip:false,size:'mediano'},
+          {uid:'obj-3',decorId:'luz-guirnalda',x:50,y:17,z:3,flip:false,size:'grande'},
+          {uid:'obj-4',decorId:'planta-flores',x:14,y:74,z:4,flip:false,size:'mediano'},
+          {uid:'obj-5',decorId:'mueble-sillon',x:83,y:76,z:5,flip:true,size:'grande'}]},
       shell:{color:'rosa',pattern:'puntos',sticker:'pegatina-corazon',visible:true}},
     {id:'demo-bruno',nickname:'Bruno',petName:'Turrón',color:'sol',stage:'nino',variant:'clasica',level:4,accessory:'gorra',mood:'Juguetón',visits:5,
       friendCode:'CAS-4M8R',favoriteSnack:'Galleta con chispas',plantThirsty:false,
-      home:{slots:{pared:'pared-crema',suelo:'suelo-madera',ventana:'ventana-sol',mueble:'mueble-banquito',
-        luz:'luz-lampara-papel',planta:'planta-brote',cuadro:'cuadro-hoja',alfombra:'alfombra-lana'}},
+      home:{slots:{pared:'pared-crema',suelo:'suelo-madera',ventana:'ventana-sol'},
+        placed:[{uid:'obj-1',decorId:'alfombra-lana',x:50,y:83,z:1,flip:false,size:'grande'},
+          {uid:'obj-2',decorId:'cuadro-hoja',x:84,y:24,z:2,flip:false,size:'mediano'},
+          {uid:'obj-3',decorId:'luz-lampara-papel',x:88,y:48,z:3,flip:false,size:'pequeno'},
+          {uid:'obj-4',decorId:'planta-brote',x:14,y:76,z:4,flip:false,size:'pequeno'},
+          {uid:'obj-5',decorId:'mueble-banquito',x:82,y:78,z:5,flip:false,size:'mediano'}]},
       shell:{color:'sol',pattern:'rayas',sticker:'pegatina-estrella',visible:true}},
     {id:'demo-kira',nickname:'Kira',petName:'Nube',color:'cielo',stage:'adulto',variant:'reflejos',level:11,accessory:'gafas',mood:'Tranquila',visits:23,
       friendCode:'CAS-9T3X',favoriteSnack:'Ensalada fresca',plantThirsty:true,
-      home:{slots:{pared:'pared-noche',suelo:'suelo-mosaico',ventana:'ventana-aurora',mueble:'mueble-escritorio',
-        luz:'luz-farolito-luna',planta:'planta-olivo',cuadro:'cuadro-cometa',alfombra:'alfombra-arcoiris'}},
+      home:{slots:{pared:'pared-noche',suelo:'suelo-mosaico',ventana:'ventana-aurora'},
+        placed:[{uid:'obj-1',decorId:'alfombra-arcoiris',x:50,y:83,z:1,flip:false,size:'grande'},
+          {uid:'obj-2',decorId:'cuadro-cometa',x:84,y:24,z:2,flip:false,size:'mediano'},
+          {uid:'obj-3',decorId:'luz-farolito-luna',x:50,y:15,z:3,flip:false,size:'mediano'},
+          {uid:'obj-4',decorId:'planta-olivo',x:14,y:74,z:4,flip:false,size:'mediano'},
+          {uid:'obj-5',decorId:'mueble-escritorio',x:83,y:76,z:5,flip:false,size:'grande'}]},
       shell:{color:'cielo',pattern:'estrellas',sticker:'pegatina-luna',visible:true}},
     {id:'demo-teo',nickname:'Teo',petName:'Pistacho',color:'menta',stage:'bebe',variant:'cuidado',level:2,accessory:'flor',mood:'Dormilón',visits:3,
       friendCode:'CAS-6B5N',favoriteSnack:'Zumo arcoíris',plantThirsty:false,
-      home:{slots:{pared:'pared-menta',suelo:'suelo-musgo',ventana:'ventana-bosque',mueble:'mueble-banquito',
-        luz:'luz-velita',planta:'planta-helecho',cuadro:'cuadro-hoja',alfombra:'alfombra-flores'}},
+      home:{slots:{pared:'pared-menta',suelo:'suelo-musgo',ventana:'ventana-bosque'},
+        placed:[{uid:'obj-1',decorId:'alfombra-flores',x:50,y:83,z:1,flip:false,size:'grande'},
+          {uid:'obj-2',decorId:'cuadro-hoja',x:84,y:24,z:2,flip:false,size:'mediano'},
+          {uid:'obj-3',decorId:'luz-velita',x:88,y:50,z:3,flip:false,size:'pequeno'},
+          {uid:'obj-4',decorId:'planta-helecho',x:14,y:74,z:4,flip:false,size:'mediano'},
+          {uid:'obj-5',decorId:'mueble-banquito',x:82,y:78,z:5,flip:true,size:'mediano'}]},
       shell:{color:'menta',pattern:'hojas',sticker:'pegatina-hoja',visible:true}}
   ];
   return {COLORS,BASICS,ACCESSORIES,CROPS,RECIPES,SPECIALS,SKILLS,TRAITS,MISSION_POOL,ACHIEVEMENTS,STAGES,VARIANTS,WISHES,DEMO_NEIGHBORS,
-    HOME_SLOTS,DECOR,THEMES,SHELL_COLORS,SHELL_PATTERNS,SHELL_STICKERS,STICKERS,GIFTS,BANNED_WORDS};
+    HOME_SLOTS,DECOR,THEMES,SHELL_COLORS,SHELL_PATTERNS,SHELL_STICKERS,STICKERS,GIFTS,GIFT_PHRASES,HELP_ACTIONS,BANNED_WORDS};
 });
