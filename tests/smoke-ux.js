@@ -79,6 +79,14 @@ function leerPartida() {
   const crudo = dom.window.localStorage.getItem(CLAVE_PARTIDA);
   return crudo ? JSON.parse(crudo) : null;
 }
+
+// Objetos puestos en la habitación activa (la partida guarda rooms).
+function colocadas(partida) {
+  const p = partida || leerPartida();
+  const rooms = (p.home && p.home.rooms) || [];
+  const activa = rooms.find(r => r.id === p.home.activeRoomId) || rooms[0];
+  return activa ? activa.placed : ((p.home && colocadas(p)) || []);
+}
 function pulsar(el, que) {
   afirmar(el, 'falta en el contrato: ' + que);
   afirmar(!el.disabled, que + ' está deshabilitado');
@@ -193,8 +201,9 @@ async function partidaNueva() {
 }
 function totalDecor(id) {
   const p = leerPartida();
-  return (p.home.inventory[id] || 0) +
-    p.home.placed.filter(o => o.decorId === id).length;
+  const puestas = (p.home.rooms || []).reduce((n, r) =>
+    n + r.placed.filter(o => o.decorId === id).length, 0);
+  return (p.home.inventory[id] || 0) + puestas;
 }
 async function comprar(selector, que) {
   const boton = $(selector + ':not([disabled])');
@@ -316,11 +325,16 @@ async function principal() {
     afirmar(!$('#tab-inicio .casa-sheet'), 'Inicio trae una hoja de Casa');
     afirmar(!$('#tab-inicio .placed-bar'), 'Inicio trae la mini-barra de objeto');
     afirmar(!$('#tab-inicio [data-place-decor]'), 'Inicio permite poner objetos');
-    afirmar(!$('#tab-inicio .tutorial'), 'Inicio muestra el tutorial de Casa');
+    afirmar($('#tab-inicio .tutorial[data-tutorial-id="inicio"]'),
+      'Inicio no muestra su propio tutorial la primera vez');
+    pulsar($('#tab-inicio [data-tutorial-skip]'), 'Saltar el tutorial de Inicio');
+    await esperar(80);
+    afirmar(!$('#tab-inicio .tutorial') && leerPartida().tutorials.inicio === true,
+      'saltar el tutorial de Inicio no lo marca como visto');
     afirmar(!$$('#tab-inicio .placed-item.editable').length,
       'los objetos de Inicio son editables');
     afirmar(leerPartida().tutorials.casa === false, 'el tutorial ya viene marcado');
-    return 'Inicio limpio, tutorial pendiente';
+    return 'Inicio limpio, su tutorial saltado y el de Casa pendiente';
   });
 
   await paso('casa primera vez: tutorial de 6 pasos completo', async () => {
@@ -436,7 +450,7 @@ async function principal() {
     afirmar(tarjeta, 'falta el helecho en el inventario');
     pulsar(tarjeta.querySelector('[data-place-decor="planta-helecho"]'), 'Poner el helecho');
     await esperar(150);
-    const puesta = leerPartida().home.placed.find(o => o.decorId === 'planta-helecho');
+    const puesta = colocadas().find(o => o.decorId === 'planta-helecho');
     afirmar(puesta, 'el helecho no queda puesto');
     afirmar(!$('.casa-sheet'), 'poner no cierra la hoja');
     afirmar($('.placed-item.selected[data-uid="' + puesta.uid + '"]'),
@@ -445,7 +459,7 @@ async function principal() {
       afirmar($('.placed-bar [data-placed-action="' + accion + '"]'),
         'la mini-barra no trae «' + accion + '»');
     }
-    const actual = () => leerPartida().home.placed.find(o => o.uid === puesta.uid);
+    const actual = () => colocadas().find(o => o.uid === puesta.uid);
     afirmar(actual().size === 'mediano', 'tamaño inicial inesperado: ' + actual().size);
     pulsar($('[data-placed-action="size"]'), 'Tamaño');
     await esperar(100);
@@ -457,7 +471,7 @@ async function principal() {
     await esperar(80);
     pulsar($('[data-placed-action="front"]'), 'Frente');
     await esperar(100);
-    afirmar(actual().z === Math.max(...leerPartida().home.placed.map(o => o.z)),
+    afirmar(actual().z === Math.max(...colocadas().map(o => o.z)),
       'Frente no lo trae delante');
     if (!$('[data-placed-action="back"]')) {
       pulsar($('[data-placed-action="more"]'), 'Más otra vez');
@@ -465,7 +479,7 @@ async function principal() {
     }
     pulsar($('[data-placed-action="back"]'), 'Atrás');
     await esperar(100);
-    afirmar(actual().z === Math.min(...leerPartida().home.placed.map(o => o.z)),
+    afirmar(actual().z === Math.min(...colocadas().map(o => o.z)),
       'Atrás no lo manda detrás');
     if (!$('[data-placed-size="pequeno"]')) {
       pulsar($('[data-placed-action="more"]'), 'Más para tamaños');
@@ -494,7 +508,7 @@ async function principal() {
     afirmar($('.placed-bar'), 'al reseleccionar no vuelve la mini-barra');
     pulsar($('[data-placed-action="remove"]'), 'Guardar');
     await esperar(120);
-    afirmar(!leerPartida().home.placed.some(o => o.uid === puesta.uid),
+    afirmar(!colocadas().some(o => o.uid === puesta.uid),
       'Guardar no retira el objeto');
     afirmar(leerPartida().home.inventory['planta-helecho'] === 1,
       'Guardar no devuelve el helecho al inventario');
@@ -546,12 +560,12 @@ async function principal() {
       ingAntes + 1, 'el ingrediente no llega');
     // Decoración: va al inventario, no se coloca sola.
     await irACategoriaTienda('decoracion', 'planta');
-    const puestasAntes = leerPartida().home.placed.length;
+    const puestasAntes = colocadas().length;
     const macetasAntes = leerPartida().home.inventory['planta-flores'] || 0;
     await comprar('#tab-tienda [data-buy="decor:planta-flores"]', 'comprar decoración');
     afirmar((leerPartida().home.inventory['planta-flores'] || 0) === macetasAntes + 1,
       'la decoración no llega al inventario de Casa');
-    afirmar(leerPartida().home.placed.length === puestasAntes,
+    afirmar(colocadas().length === puestasAntes,
       'comprar decoración la coloca sola');
     // Accesorios: para la mascota y para la carcasa.
     await irACategoriaTienda('accesorios');
@@ -639,7 +653,8 @@ async function principal() {
     // Inventario de decoración vacío y tutorial ya visto: guía a la tienda.
     await recargar(partida => {
       partida.home.inventory = {};
-      partida.tutorials = { casa: true, casaGift: true };
+      partida.tutorials = { inicio: true, jugar: true, tienda: true, huerto: true,
+        casa: true, ficha: true, visitas: true, casaGift: true };
     });
     await irA('casa');
     afirmar(!$('.tutorial'), 'con el tutorial visto no debe salir la guía');
@@ -662,7 +677,8 @@ async function principal() {
     // Sin objeto libre y regalo ya entregado: el paso 3 guía a la tienda.
     await recargar(partida => {
       partida.home.inventory = { 'pared-crema': 1 };
-      partida.tutorials = { casa: false, casaGift: true };
+      partida.tutorials = { inicio: true, jugar: true, tienda: true, huerto: true,
+        casa: false, ficha: true, visitas: true, casaGift: true };
     });
     await irA('casa');
     afirmar($('.tutorial'), 'sin ver el tutorial no sale la guía');

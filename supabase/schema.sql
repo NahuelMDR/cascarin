@@ -967,7 +967,7 @@ as $$
   ), false)
 $$;
 
--- Ids regalables por tipo. Decoración: las 32 piezas de DECOR en data.js.
+-- Ids regalables por tipo. Decoración: las 33 piezas de DECOR en data.js.
 -- Semilla: los 7 cultivos de CROPS. Comida: básicos food/sweet, especiales
 -- de SPECIALS y platos de RECIPES (estos últimos solo desde inventario).
 create or replace function public.item_regalo_valido(p_tipo text, p_item text)
@@ -983,7 +983,8 @@ as $$
       'ventana-sol', 'ventana-lluvia', 'ventana-bosque', 'ventana-aurora',
       'mueble-banquito', 'mueble-sillon', 'mueble-estanteria',
       'mueble-escritorio',
-      'luz-velita', 'luz-lampara-papel', 'luz-guirnalda', 'luz-farolito-luna',
+      'lampara-pie', 'luz-velita', 'luz-lampara-papel', 'luz-guirnalda',
+      'luz-farolito-luna',
       'planta-brote', 'planta-helecho', 'planta-flores', 'planta-olivo',
       'cuadro-hoja', 'cuadro-sol', 'cuadro-rio', 'cuadro-cometa',
       'alfombra-lana', 'alfombra-olas', 'alfombra-flores', 'alfombra-arcoiris'
@@ -1001,10 +1002,13 @@ $$;
 
 -- Precio de compra para regalar (precio completo de data.js). Devuelve
 -- null si no se puede comprar: plato cocinado o id desconocido. Las
--- decoraciones iniciales devuelven 0 y enviar_regalo las rechaza siempre
--- (gratis e infinitas: el normalize() del cliente garantiza que la pieza
--- inicial siempre está disponible, así que regalarla la haría reaparecer
--- y sería un farmeo de regalos; el cliente tampoco las ofrece).
+-- decoraciones iniciales de precio 0 devuelven 0 y enviar_regalo las
+-- rechaza siempre (gratis e infinitas: el normalize() del cliente
+-- garantiza que la pieza inicial siempre está disponible, así que
+-- regalarla la haría reaparecer y sería un farmeo de regalos; el
+-- cliente tampoco las ofrece). La excepción es lampara-pie: viene
+-- puesta de inicio pero tiene precio normal (45) para poder comprar
+-- otra para otra habitación, y es regalable como cualquier pieza.
 create or replace function public.precio_item_regalo(p_tipo text, p_item text)
 returns integer
 language sql
@@ -1021,13 +1025,14 @@ as $$
       when 'ventana-bosque' then 65   when 'ventana-aurora' then 150
       when 'mueble-banquito' then 0   when 'mueble-sillon' then 75
       when 'mueble-estanteria' then 85 when 'mueble-escritorio' then 90
-      when 'luz-velita' then 0        when 'luz-lampara-papel' then 30
+      when 'lampara-pie' then 45      when 'luz-velita' then 20
+      when 'luz-lampara-papel' then 30
       when 'luz-guirnalda' then 50    when 'luz-farolito-luna' then 80
       when 'planta-brote' then 0      when 'planta-helecho' then 30
       when 'planta-flores' then 50    when 'planta-olivo' then 85
       when 'cuadro-hoja' then 0       when 'cuadro-sol' then 35
       when 'cuadro-rio' then 65       when 'cuadro-cometa' then 90
-      when 'alfombra-lana' then 0     when 'alfombra-olas' then 30
+      when 'alfombra-olas' then 0     when 'alfombra-lana' then 30
       when 'alfombra-flores' then 55  when 'alfombra-arcoiris' then 85
       else null end
     when p_tipo = 'semilla' then case p_item

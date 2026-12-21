@@ -91,6 +91,14 @@ function leerPartida() {
   if (!crudo) return null;
   try { return JSON.parse(crudo); } catch (e) { return null; }
 }
+
+// Objetos puestos en la habitación activa (la partida guarda rooms).
+function colocadas(partida) {
+  const p = partida || leerPartida();
+  const rooms = (p.home && p.home.rooms) || [];
+  const activa = rooms.find(r => r.id === p.home.activeRoomId) || rooms[0];
+  return activa ? activa.placed : ((p.home && colocadas(p)) || []);
+}
 function pulsar(el, que) {
   afirmar(el, 'falta en el contrato: ' + que);
   afirmar(!el.disabled, que + ' está deshabilitado y no se puede pulsar');
@@ -508,7 +516,7 @@ async function principal() {
     afirmar(/Tienes \d+/.test(tarjeta.textContent),
       'la tarjeta no muestra «Tienes N»: ' + tarjeta.textContent.trim());
     const monedasAntes = leerPartida().coins;
-    const puestasAntes = leerPartida().home.placed.length;
+    const puestasAntes = colocadas().length;
     pulsar(tarjeta.querySelector('[data-buy="decor:' + decorElegida + '"]'),
       'comprar «' + decorElegida + '» en Tienda→Decoración');
     const comprada = await esperarA(() =>
@@ -516,7 +524,7 @@ async function principal() {
       (leerPartida().home.inventory[decorElegida] || 0) === 1 ? true : null,
       'compra al inventario', 1500);
     afirmar(comprada, 'comprar decoración no descuenta ni llega al inventario');
-    afirmar(leerPartida().home.placed.length === puestasAntes,
+    afirmar(colocadas().length === puestasAntes,
       'comprar decoración la coloca sola');
     await irA('casa');
     await abrirPanelCasa('inventario');
@@ -526,7 +534,7 @@ async function principal() {
       'Poner «' + decorElegida + '» desde el inventario');
     const puesta = await esperarA(() => {
       const partida = leerPartida();
-      return partida.home.placed.some(o => o.decorId === decorElegida) &&
+      return colocadas(partida).some(o => o.decorId === decorElegida) &&
         !(partida.home.inventory[decorElegida] > 0) ? true : null;
     }, 'pieza puesta', 1500);
     afirmar(puesta, 'Poner no coloca la pieza ni consume el inventario');

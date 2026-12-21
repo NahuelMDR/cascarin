@@ -6,7 +6,7 @@ colores suaves y contorno amable. No se descarga ni se copia ninguna
 imagen. Se dibuja a 4x y se reduce a 384x384 para bordes suaves.
 
 Uso:
-    python3 tools/generate-assets.py              # genera los 26 PNG
+    python3 tools/generate-assets.py              # genera los 27 PNG
     python3 tools/generate-assets.py --verify     # genera y comprueba
     python3 tools/generate-assets.py --contact-sheet RUTA.png
 """
@@ -475,6 +475,41 @@ def luz_farolito_luna(c):
     c.line([(118, 168), (266, 168)], rgba(NAVY, 160), 6)
 
 
+def lampara_pie(c):
+    """Lámpara de pie normal: pantalla cálida, mástil y base redonda."""
+    c.glow(192, 114, 100, SOL, 62)
+    # mástil y base (detrás de la pantalla)
+    c.line([(192, 160), (192, 324)], WOOD_DD, 20)
+    c.line([(186, 188), (186, 312)], rgba(WOOD, 170), 6)
+    c.ell([108, 304, 276, 350], WOOD_D)
+    c.ell([132, 310, 252, 338], WOOD, outline=None)
+    c.ell([172, 300, 212, 326], WOOD_DD)
+    # remate superior y cuello
+    c.line([(192, 54), (192, 36)], INK, 8)
+    c.circ(192, 32, 11, CORAL)
+    c.circ(188, 28, 4, rgba(WHITE, 210), None)
+    # pantalla trapezoidal redondeada, bien grande para leerse en pequeño
+    c.smooth([(132, 52), (252, 52), (288, 172), (96, 172)],
+             (255, 205, 105, 255))
+    # franja luminosa central y pliegues suaves de la pantalla
+    c.smooth([(160, 60), (224, 60), (244, 164), (140, 164)],
+             rgba((255, 232, 170, 255), 235), outline=None)
+    for x_top, x_bot in ((142, 122), (192, 192), (242, 262)):
+        c.line([(x_top, 64), (x_bot, 162)], rgba(SOL_D, 130), 6)
+    c.smooth([(132, 52), (252, 52), (288, 172), (96, 172)],
+             None, INK, W)
+    # borde inferior de la pantalla y bombilla asomando
+    c.line([(104, 170), (280, 170)], SOL_D, 10)
+    c.ell([166, 166, 218, 202], (255, 244, 196, 255))
+    c.arc([166, 166, 218, 202], 0, 180, INK, 6)
+    # cordón de encendido con bolita coral
+    c.line([(264, 174), (264, 218)], INK, 6)
+    c.circ(264, 230, 13, CORAL)
+    c.circ(260, 226, 4, rgba(WHITE, 210), None)
+    c.sparkle(76, 84, 13, SOL_D)
+    c.sparkle(312, 104, 11, CORAL)
+
+
 # =======================================================================
 # DECORACIÓN · PLANTAS
 # =======================================================================
@@ -684,11 +719,13 @@ def alfombra_lana(c):
     for y in range(142, 250, 18):
         c.line([(44, y), (24, y + 4)], TERRA, 7)
         c.line([(340, y), (360, y + 4)], TERRA, 7)
-    _rug_base(c, CREAM, TERRA)
+    # base arena tostada sólida: la crema anterior se perdía en suelo claro
+    _rug_base(c, (240, 196, 150, 255), TERRA_D)
     # franjas tejidas
     lay = c.layer()
-    for x, col in ((96, TERRA), (126, MENTA_D), (258, MENTA_D), (288, TERRA)):
-        lay.line([(x, 130), (x, 254)], rgba(col, 200), 12)
+    for x, col in ((96, TERRA_D), (126, MENTA_D), (258, MENTA_D),
+                   (288, TERRA_D)):
+        lay.line([(x, 130), (x, 254)], rgba(col, 235), 12)
     c.paste_clipped(lay, [50, 130, 334, 254], 46)
     c.rr([42, 122, 342, 262], 52, None, INK, W)
     # rombo central
@@ -698,9 +735,11 @@ def alfombra_lana(c):
 
 
 def alfombra_olas(c):
-    _rug_base(c, (196, 232, 250, 255), CIELO_D)
+    # base cielo sólida, no azul casi blanco, para contrastar en suelo claro
+    _rug_base(c, (126, 199, 242, 255), CIELO_D)
     lay = c.layer()
-    rows = [(158, CIELO), (192, (110, 190, 235, 255)), (226, CIELO_D)]
+    rows = [(158, (92, 176, 232, 255)), (192, (70, 158, 220, 255)),
+            (226, CIELO_D)]
     for y, col in rows:
         pts = []
         for x in range(30, 355, 6):
@@ -714,7 +753,8 @@ def alfombra_olas(c):
 
 
 def alfombra_flores(c):
-    _rug_base(c, (226, 244, 216, 255), LEAF_D)
+    # base verde hierba suave sólida: la anterior era casi blanca
+    _rug_base(c, (166, 219, 160, 255), LEAF_D)
     spots = [(104, 172, ROSA, SOL, 26), (168, 150, SOL, CORAL_D, 22),
              (238, 166, UVA, CREAM, 26), (296, 150, CORAL, SOL, 20),
              (130, 222, CIELO, CREAM, 22), (202, 214, ROSA, SOL, 28),
@@ -728,17 +768,20 @@ def alfombra_flores(c):
 
 def alfombra_arcoiris(c):
     # semicírculo de bandas con base plana
-    bands = [(CORAL_D, 150), (SOL, 126), (MENTA, 102), (CIELO, 78),
-             (UVA, 54)]
+    bands = [(CORAL_D, 150), ((245, 190, 70, 255), 126),
+             ((92, 205, 158, 255), 102), ((105, 190, 242, 255), 78),
+             ((176, 143, 242, 255), 54)]
     for col, r in bands:
         c.pieslice([192 - r, 252 - r, 192 + r, 252 + r], 180, 360, col)
     c.arc([42, 102, 342, 402], 180, 360, INK, W)
     c.line([(42, 252), (342, 252)], INK, W)
-    # nubecitas en los extremos
+    # nubecitas en los extremos (blanco azulado, no blanco puro, para
+    # que no se fundan con un suelo claro)
     for cx in (66, 318):
         for dx, dy, r in ((-26, 4, 22), (0, -10, 28), (26, 4, 22)):
-            c.circ(cx + dx, 252 + dy, r, WHITE, INK, 6)
-        c.rr([cx - 44, 246, cx + 44, 278], 14, WHITE, outline=None)
+            c.circ(cx + dx, 252 + dy, r, (226, 238, 252, 255), INK, 6)
+        c.rr([cx - 44, 246, cx + 44, 278], 14, (226, 238, 252, 255),
+             outline=None)
         c.line([(cx - 40, 276), (cx + 40, 276)], INK, 6)
     c.sparkle(192, 128, 14, SOL_D)
 
@@ -897,6 +940,7 @@ DECOR = [
     ("luz-lampara-papel", "Lámpara de papel", luz_lampara_papel),
     ("luz-guirnalda", "Guirnalda de luces", luz_guirnalda),
     ("luz-farolito-luna", "Farolito de luna", luz_farolito_luna),
+    ("lampara-pie", "Lámpara de pie", lampara_pie),
     ("planta-brote", "Brote en maceta", planta_brote),
     ("planta-helecho", "Helecho frondoso", planta_helecho),
     ("planta-flores", "Maceta de flores", planta_flores),
@@ -982,8 +1026,8 @@ def verify():
         for p in problems:
             print(" -", p)
         return 1
-    print("Verificación correcta: 26 PNG 384x384 con alfa y esquinas "
-          "transparentes.")
+    print(f"Verificación correcta: {len(rows)} PNG 384x384 con alfa y "
+          "esquinas transparentes.")
     return 0
 
 
@@ -1007,7 +1051,8 @@ def contact_sheet(path):
 
     d.text((24, 16), "Cascarín · Hoja de contacto del arte PNG",
            font=font(30), fill=(74, 58, 72))
-    d.text((24, 50), "20 piezas de decoración y 6 accesorios, "
+    d.text((24, 50), f"{len(DECOR)} piezas de decoración y "
+           f"{len(ACCESSORIES)} accesorios, "
            "sobre fondo claro y oscuro alterno",
            font=font(17), fill=(120, 105, 118))
     for idx, (img_path, name) in enumerate(items):

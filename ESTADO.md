@@ -162,11 +162,56 @@ de Muse ni su partida; se empieza de cero). Carpeta local:
   detalle al tocar para vender sobrantes, regalar, dar, poner en casa
   y vista previa. Categoría recordada en la sesión. Sin perder
   ninguna función anterior y conservando partidas.
+- **Ayuda guiada en todas las pestañas + habitaciones comprables
+  (21-12-2026, feedback de Nahuel)**: tutorial guiado corto la primera
+  vez que se entra en cada pestaña (Inicio 4 pasos, Jugar 3, Tienda 4,
+  Huerto 4, Casa 6, Ficha 5, Visitas 5), saltable, sin reaparecer solo,
+  repetible desde el «?» de cada pestaña, estado por pestaña en
+  `tutorials` con migración, sin salir encima de crear/eclosionar ni
+  en pestañas bloqueadas; patrón en `docs/TUTORIALES.md`. **Comprar
+  más habitaciones** en Casa: hasta 4 en total, precios 200/450/800
+  monedas (la 2ª en 2-4 días con el ingreso típico), confirmación con
+  precio y saldo, nombre de lista o propio validado, renombrable,
+  selector por chips compactos, inventario compartido y ambientes por
+  habitación (decisión para no duplicar ni perder objetos); la
+  habitación de siempre pasa a ser la primera («Salón») por migración
+  y la visita muestra las habitaciones del anfitrión en modo lectura
+  si su vista pública las trae. **Deseleccionar objetos arreglado**
+  (fallo reportado): tocar el fondo vacío, tocar otra vez el objeto,
+  «✕» en la mini-barra o Escape; arrastrar nunca deselecciona. Causa:
+  el `pointerup` reseleccionaba siempre y el clic caía en el objeto,
+  excluido del handler del fondo. **Alfombra inicial visible**: la de
+  lana era crema casi igual que la pared y en su lienzo cuadrado se
+  leía como tira pálida (parecía transparente); la inicial pasa a ser
+  la de olas azul, las 4 alfombras se regeneraron con bases sólidas y
+  contraste, y quien ya tenía la de lana la conserva y recibe la de
+  olas. **Lámpara normal por defecto**: nueva «Lámpara de pie» PNG
+  original sustituye a la velita inicial (la velita sigue comprable a
+  20); migración única que convierte solo la velita inicial sin tocar
+  nada comprado.
 - **Git local** con historial limpio y `.gitignore` que excluye secretos
   y archivos locales. Sin repo remoto ni push todavía.
 
 ## Verificado (21-12-2026)
 
+- Pasada de tutoriales/habitaciones (21-12-2026): `node --check` en
+  todo `js/` y `tests/`; `tests/logic.test.js` **38/38** (comprar
+  habitación con precio/sin monedas/máximo/renombrar, migración a
+  habitaciones sin perder nada, ambientes y temas por habitación,
+  tutoriales por pestaña, alfombra/lámpara por defecto y migración de
+  la velita, estrés de 500 operaciones entre habitaciones sin
+  duplicar ni perder); humos jsdom `smoke-b1` **18/18**, `smoke-b11`
+  **10/10**, `smoke-ux` **11/11**, nuevo `smoke-tutoriales` **12/12**
+  (guía de cada pestaña aparece/salta/no reaparece/«?» repite,
+  comprar y cambiar de habitación, deseleccionar de las tres formas y
+  con Escape sin mover, arrastrar sin deseleccionar, alfombra y
+  lámpara en el DOM) y `remote-flow.test.js` **8/8**, sin inglés ni
+  referencias a otros juegos ni errores de consola. Capturas con
+  Chromium headless a 320×640 y 390×760 sin desbordes ni cortes y
+  toque real que selecciona/deselecciona; servido en local 200.
+  Recursos: 27 PNG verificados (384×384, transparencia), hoja de
+  contacto revisada visualmente con la lámpara nueva y las alfombras
+  visibles sobre fondo claro y oscuro.
 - `node tests/logic.test.js`: **32 pruebas superadas** (nueva: tutorial
   de la habitación — regalo único sin duplicar ni farmear al repetir,
   sin regalo si ya hay objeto libre pero con marca puesta, migración

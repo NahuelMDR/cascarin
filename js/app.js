@@ -10,7 +10,8 @@
   let casaFilter = 'todo', selectedUid = null, preview = null, petPhrase = 0;
   let casaPanel = null, casaDetail = null, casaMore = false, moveMode = false;
   let tiendaCat = 'hoy', tiendaDecorSlot = 'pared';
-  let tutorial = null, tutorialFocus = false, suppressRoomClickUntil = 0;
+  let tutorial = null, tutorialFocus = false, suppressRoomClick = null;
+  let suppressFocusSelectUntil = 0;
 
   function petSvg(pet, moodFace) {
     const c = D.COLORS.find(x => x.id === pet.color) || D.COLORS[0];
@@ -331,7 +332,7 @@
       const mins = Math.max(0, Math.round((w.expiresAt - Date.now()) / 60000));
       extra = ' · quedan ' + (mins >= 60 ? Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min' : mins + ' min') + ' · recompensa 15 🪙';
     }
-    return '<div class="wish"><span class="ic">💭</span><div><strong>Deseo:</strong> ' +
+    return '<div class="wish" data-tutorial="inicio-deseo"><span class="ic">💭</span><div><strong>Deseo:</strong> ' +
       esc(w.text) + '<div class="muted">' + extra + '</div></div></div>';
   }
   function renderInicio(el) {
@@ -359,19 +360,23 @@
     const pct = Math.min(100, Math.round((pet.xp - curXp) / Math.max(1, nextXp - curXp) * 100));
     const bonus = state.bonus && state.bonus.until > Date.now()
       ? '<span class="badge">✨ Bonus de ' + esc(state.bonus.type) + ' activo</span>' : '';
-    el.innerHTML = shellFrameHtml(roomHtml(pet, mood.face,
-      justHatched ? '¡Hola! Soy ' + pet.name + ' 🐣' : mood.text,
-      state.home, { touchable: true, poops: pet.poops, newborn: justHatched }),
-      state.shell) + wishHtml() +
+    // La guía de Inicio espera a que pase la celebración de la eclosión:
+    // nunca se pone encima de crear ni de tocar el huevo.
+    if (!justHatched) maybeStartTutorial('inicio');
+    el.innerHTML = '<div class="help-wrap" data-tutorial="inicio-mascota">' +
+      shellFrameHtml(roomHtml(pet, mood.face,
+        justHatched ? '¡Hola! Soy ' + pet.name + ' 🐣' : mood.text,
+        state.home, { touchable: true, poops: pet.poops, newborn: justHatched }),
+        state.shell) + helpBtnHtml('inicio') + '</div>' + wishHtml() +
       '<div class="card"><div class="spread"><strong>' + esc(pet.name) + '</strong>' +
       '<span class="badge">' + stage.name + ' ' + D.VARIANTS[pet.variant].name + ' · Nivel ' + pet.level + '</span></div>' +
       '<div class="progress" style="margin-top:8px"><i style="width:' + pct + '%"></i></div>' +
       '<div class="muted">Experiencia: ' + pet.xp + ' · siguiente nivel a los ' + nextXp + ' ' + bonus + '</div></div>' +
-      '<div class="stats">' +
+      '<div class="stats" data-tutorial="inicio-barras">' +
       statHtml('🍙', 'Hambre', st.hunger, '#f2a541') + statHtml('😊', 'Alegría', st.joy, '#ff8fab') +
       statHtml('⚡', 'Energía', st.energy, '#ffd166') + statHtml('🫧', 'Higiene', st.hygiene, '#6ec6ff') +
       statHtml('💚', 'Salud', st.health, '#57c785') + '</div>' +
-      '<div class="care-grid">' +
+      '<div class="care-grid" data-tutorial="inicio-cuidados">' +
       careBtn('food', '🍙', 'Comer', state.inventory.food) +
       careBtn('sweet', '🍬', 'Dulce', state.inventory.sweet) +
       careBtn('caress', '💗', 'Caricia', '') +
@@ -380,12 +385,13 @@
       careBtn('sleep', pet.sleeping ? '☀️' : '💤', pet.sleeping ? 'Despertar' : 'Dormir', '') +
       careBtn('medicine', '💊', 'Medicina', state.inventory.medicine) +
       '<button class="care-btn" data-go="huerto"><span>🌱</span>Huerto<small>cultivar</small></button>' +
-      '</div>';
+      '</div>' + tutorialHtml();
     el.querySelectorAll('[data-care]').forEach(b =>
       b.addEventListener('click', () => act(L.care(state, b.dataset.care, Date.now()))));
     el.querySelectorAll('[data-go]').forEach(b =>
       b.addEventListener('click', () => setTab(b.dataset.go)));
     bindPetTouch(el);
+    bindTutorial(el);
   }
   function careBtn(action, icon, label, count) {
     return '<button class="care-btn" data-care="' + action + '"><span>' + icon + '</span>' +
@@ -463,7 +469,10 @@
       '<button type="button" class="placed-bar-btn" data-placed-action="remove">' +
       '<span aria-hidden="true">📦</span>Guardar</button>' +
       '<button type="button" class="placed-bar-btn" data-placed-action="more" aria-expanded="' +
-      casaMore + '"><span aria-hidden="true">⋯</span>Más</button></div>' +
+      casaMore + '"><span aria-hidden="true">⋯</span>Más</button>' +
+      '<button type="button" class="placed-bar-btn placed-bar-close" ' +
+      'data-placed-action="deselect" aria-label="Deseleccionar ' + esc(d.name) + '">' +
+      '<span aria-hidden="true">✕</span></button></div>' +
       (casaMore
         ? '<div class="placed-bar-row placed-bar-more"><span class="placed-bar-name">' +
           esc(d.name) + '</span>' +
@@ -590,7 +599,9 @@
         (amb ? '' : ' disabled') + '>Cargar</button></div></div>';
     }).join('');
     html += '<h3>💌 Postal de mi rincón</h3>' +
-      '<div class="postal-row"><span class="muted">Comparte tu rincón y tu código ' +
+      '<div class="postal-row"><span class="muted">Comparte la habitación activa («' +
+      esc(L.activeRoom(state) ? L.activeRoom(state).name : 'Salón') +
+      '») y tu código ' +
       '<strong>' + esc(state.social.friendCode) + '</strong></span>' +
       '<div class="row"><button type="button" class="btn small primary" id="postal-download">' +
       'Descargar postal</button>' +
@@ -651,20 +662,97 @@
       '</nav>' +
       '<div class="casa-sheet-body">' + body + '</div></section>';
   }
-  // ── Tutorial guiado de la habitación ───────────────────────────────────
-  // Patrón reutilizable documentado en docs/TUTORIALES.md: pasos con
-  // texto corto y selector a resaltar; cada paso prepara la pantalla
-  // (abre/cierra hojas, selecciona) y al saltar o terminar la interfaz
-  // queda limpia y la guía no reaparece sola.
-  function casaTutorialSteps() {
+  // ── Ayuda guiada de todas las pestañas ─────────────────────────────────
+  // Motor reutilizable (docs/TUTORIALES.md): cada pestaña tiene su guía
+  // corta de pasos {target, text}; la primera entrada la arranca sola,
+  // se puede saltar siempre, no reaparece sola y se repite desde el
+  // botón discreto «?» de su pestaña. Solo una guía activa cada vez y
+  // nunca se encadenan: terminar una no lanza la siguiente. Si la
+  // pestaña aún está bloqueada (sin mascota o sin eclosionar) la guía
+  // espera, porque maybeStartTutorial solo se llama con la pantalla
+  // ya disponible. La de Casa conserva su pieza de práctica única.
+  const TUTORIAL_LABELS = { inicio: 'Inicio', casa: 'la habitación',
+    jugar: 'Jugar', tienda: 'la Tienda', huerto: 'el Huerto',
+    ficha: 'la Ficha', visitas: 'Visitas' };
+  function helpBtnHtml(id) {
+    return '<button type="button" class="casa-help tab-help" data-tutorial-help="' +
+      id + '"' + (id === 'casa' ? ' data-casa-help' : '') +
+      ' aria-label="Ayuda: ver el tutorial de ' + TUTORIAL_LABELS[id] + '">?</button>';
+  }
+  function tutorialSteps() {
+    if (!tutorial) return [];
     const name = state.pet.name;
+    if (tutorial.id === 'inicio') return [
+      { target: '[data-tutorial="inicio-barras"]',
+        text: 'Estas barras dicen cómo está ' + name + ': hambre, alegría, energía, higiene y salud.' },
+      { target: '[data-tutorial="inicio-cuidados"]',
+        text: 'Con estos botones lo cuidas: comer, caricias, baño, dormir y más.' },
+      { target: '[data-tutorial="inicio-mascota"]',
+        text: 'Toca a ' + name + ' para saludarlo: le encantan las cosquillas.' },
+      { target: state.wish ? '[data-tutorial="inicio-deseo"]'
+          : '[data-tutorial="inicio-cuidados"]',
+        text: 'De vez en cuando pedirá un deseo: si lo cumples a tiempo, ganas monedas.' }
+    ];
+    if (tutorial.id === 'jugar') return [
+      { target: '[data-tutorial="jugar-lista"]',
+        text: 'Aquí están los minijuegos: elige uno y a jugar a pantalla completa.' },
+      { target: '[data-tutorial="jugar-estrellas"]',
+        text: 'Cada juego sube una habilidad distinta y guarda tu récord.' },
+      { target: '[data-tutorial="jugar-recompensas"]',
+        text: 'Jugar da monedas, pero cansa un poco: cuesta energía y hambre.' }
+    ];
+    if (tutorial.id === 'tienda') return [
+      { target: '[data-tutorial="tienda-categorias"]',
+        text: 'La tienda se ordena por botones: comida, semillas, cocina, decoración y accesorios.' },
+      { target: '[data-tienda-cat="hoy"]',
+        text: 'En «Hoy» están el plato especial y la oferta del día, con descuento.' },
+      { target: '[data-tutorial="tienda-productos"]',
+        text: 'Toca una tarjeta para ver el detalle, o compra directamente con su botón.' },
+      { target: '[data-tienda-cat="decoracion"]',
+        text: 'Lo comprado no se pierde: la decoración va a tu inventario de Casa y el resto, a tu mochila.' }
+    ];
+    if (tutorial.id === 'huerto') return [
+      { target: '[data-tutorial="huerto-semillas"]',
+        text: 'Elige una semilla de las que tienes; si te faltan, en la Tienda hay cada día.' },
+      { target: '[data-tutorial="huerto-bancales"]',
+        text: 'Toca «Plantar» en un bancal libre y la semilla empezará a crecer.' },
+      { target: '[data-tutorial="huerto-bancal"]',
+        text: 'Regar acelera el crecimiento y, cuando esté listo, aparecerá «Cosechar». Si te olvidas, no se muere nada.' },
+      { target: '[data-tutorial="huerto-cocina"]',
+        text: 'Con la cosecha cocinas platos que llenan más y dejan un bonus. Las recetas con «?» se descubren jugando.' }
+    ];
+    if (tutorial.id === 'ficha') return [
+      { target: '[data-tutorial="ficha-favorito"]',
+        text: 'Aquí se apunta su favorito: si sale «?», prueba a darle cosas ricas hasta descubrirlo.' },
+      { target: '[data-tutorial="ficha-misiones"]',
+        text: 'Cada día hay misiones nuevas: al completarlas, reclama sus monedas.' },
+      { target: '[data-tutorial="ficha-habilidades"]',
+        text: 'Las habilidades suben jugando y cuidando; la dominante decide su forma al crecer.' },
+      { target: '[data-tutorial="ficha-rasgos"]',
+        text: 'Su personalidad se descubre poco a poco: los rasgos con «?» aún son un misterio.' },
+      { target: '[data-tutorial="ficha-logros"]',
+        text: 'Y aquí quedan tus logros, para presumir de todo lo conseguido.' }
+    ];
+    if (tutorial.id === 'visitas') return [
+      { target: '[data-tutorial="visitas-codigo"]',
+        text: 'Este es tu código de amigo: compártelo para que otros te encuentren. Tu correo nunca se muestra.' },
+      { target: '[data-tutorial="visitas-buscar"]',
+        text: 'Si te dan un código, escríbelo aquí para encontrar a ese cascarín.' },
+      { target: '[data-tutorial="visitas-lista"]',
+        text: 'Con «Visitar» entras en su habitación a ver cómo la tiene decorada.' },
+      { target: '[data-tutorial="visitas-lista"]',
+        text: 'De visita puedes dejar gestos cada día: caricias, pegatinas, ayuda y regalos.' },
+      { target: '[data-tutorial="visitas-bandeja"]',
+        text: 'Los regalos que te envíen llegan a esta bandeja: acéptalos y serán tuyos.' }
+    ];
+    // Casa: la guía original, con su pieza de práctica.
     const hasFree = Object.entries(state.home.inventory)
       .some(([id, qty]) => qty > 0 && !L.BACKGROUND_SLOTS.includes(decorOf(id).slot));
-    const gift = tutorial && tutorial.giftedName
+    const gift = tutorial.giftedName
       ? ' Te he dejado ' + tutorial.giftedName + ' para practicar.' : '';
     return [
       { target: '[data-tutorial="habitacion"]',
-        text: 'Esta es la habitación de ' + name + '. Tócalo para saludarlo.' },
+        text: 'Esta es la habitación de ' + name + '. Tócalo para saludarlo y cambia de habitación con los nombres de arriba.' },
       { target: '[data-casa-panel="inventario"]',
         text: 'Lo que compras en la Tienda llega a tu Inventario.' + gift },
       hasFree
@@ -675,48 +763,73 @@
       { target: '.placed-item.selected',
         text: 'Arrastra cada objeto con el dedo para moverlo donde quieras.' },
       { target: '.placed-bar',
-        text: 'Al tocar un objeto puedes cambiar su tamaño, girarlo o guardarlo.' },
+        text: 'Al tocar un objeto puedes cambiar su tamaño, girarlo o guardarlo. Tócalo otra vez o toca el fondo para deseleccionarlo.' },
       { target: '[data-casa-panel="temas"]',
-        text: 'En Temas y Ambientes cambias el aspecto y guardas tus rincones.' }
+        text: 'En Temas y Ambientes cambias el aspecto y guardas tus rincones. Y con «+ Habitación» estrenas otra estancia.' }
     ];
   }
+  // Prepara la pantalla para el paso actual (solo Casa necesita abrir
+  // hojas o seleccionar; el resto resalta lo que ya se ve).
   function applyTutorialStep() {
     if (!tutorial) return;
-    const step = tutorial.step;
-    casaDetail = null; casaMore = false; moveMode = false;
-    if (step === 2) { casaPanel = 'inventario'; casaFilter = 'todo'; selectedUid = null; }
-    else if (step === 3 || step === 4) {
-      casaPanel = null;
-      const placed = state.home.placed.find(o => decorOf(o.decorId).slot !== 'alfombra') ||
-        state.home.placed[0];
-      selectedUid = placed ? placed.uid : null;
-    } else { casaPanel = null; selectedUid = null; }
+    if (tutorial.id === 'casa') {
+      const step = tutorial.step;
+      casaDetail = null; casaMore = false; moveMode = false;
+      if (step === 2) { casaPanel = 'inventario'; casaFilter = 'todo'; selectedUid = null; }
+      else if (step === 3 || step === 4) {
+        casaPanel = null;
+        const placed = state.home.placed.find(o => decorOf(o.decorId).slot !== 'alfombra') ||
+          state.home.placed[0];
+        selectedUid = placed ? placed.uid : null;
+      } else { casaPanel = null; selectedUid = null; }
+    }
     tutorialFocus = true;
   }
-  function startCasaTutorial() {
-    preview = null;
-    const gift = L.startCasaTutorial(state);
-    tutorial = { step: 0,
-      giftedName: gift.gifted ? 'un ' + decorOf(gift.itemId).name.toLowerCase() : null };
+  function startTutorial(id) {
+    if (!state || !state.pet.hatched || tutorial) return false;
+    if (id === 'casa') preview = null;
+    const gift = id === 'casa' ? L.startCasaTutorial(state) : null;
+    tutorial = { id, step: 0,
+      giftedName: gift && gift.gifted
+        ? 'un ' + decorOf(gift.itemId).name.toLowerCase() : null };
     applyTutorialStep();
     save();
+    return true;
   }
-  function endCasaTutorial(message) {
-    L.finishTutorial(state, 'casa');
-    tutorial = null; casaPanel = null; casaDetail = null;
-    selectedUid = null; casaMore = false; moveMode = false;
-    save(); render();
+  // Primera entrada en la pestaña: arranca sola una única vez. No sale
+  // si ya hay otra guía, si hay un modal abierto o en vista previa.
+  function maybeStartTutorial(id) {
+    if (tutorial || !state || !state.pet.hatched) return;
+    if (!state.tutorials || state.tutorials[id]) return;
+    if (id === 'casa' && preview) return;
+    const modal = $('#modal-root');
+    if (modal && modal.children.length) return;
+    startTutorial(id);
+  }
+  function endTutorial(message, opts) {
+    if (!tutorial) return;
+    const id = tutorial.id;
+    L.finishTutorial(state, id);
+    tutorial = null;
+    if (id === 'casa') {
+      casaPanel = null; casaDetail = null;
+      selectedUid = null; casaMore = false; moveMode = false;
+    }
+    save();
+    if (!opts || opts.render !== false) render();
     if (message) toast([message]);
-    const help = document.querySelector('[data-casa-help]');
-    if (help) help.focus({ preventScroll: true });
+    if (!opts || opts.focus !== false) {
+      const help = document.querySelector('[data-tutorial-help="' + id + '"]');
+      if (help) help.focus({ preventScroll: true });
+    }
   }
   function tutorialHtml() {
-    if (!tutorial) return '';
-    const steps = casaTutorialSteps();
+    if (!tutorial || tutorial.id !== tab) return '';
+    const steps = tutorialSteps();
     const step = steps[Math.min(tutorial.step, steps.length - 1)];
     const last = tutorial.step >= steps.length - 1;
-    return '<div class="tutorial" role="dialog" aria-modal="true" ' +
-      'aria-label="Tutorial de la habitación">' +
+    return '<div class="tutorial" role="dialog" aria-modal="true" data-tutorial-id="' +
+      tutorial.id + '" aria-label="Tutorial de ' + TUTORIAL_LABELS[tutorial.id] + '">' +
       '<div class="tutorial-hole" aria-hidden="true" hidden></div>' +
       '<div class="tutorial-card">' +
       '<div class="tutorial-count">Paso ' + (tutorial.step + 1) + ' de ' + steps.length + '</div>' +
@@ -730,54 +843,220 @@
       '</div></div></div>';
   }
   // Coloca el foco luminoso sobre el elemento del paso y el bocadillo en
-  // el lado contrario para no taparlo. Sin medidas (o elemento ausente)
-  // el bocadillo queda abajo y no se oscurece nada raro.
+  // el lado contrario para no taparlo, siempre dentro de la pantalla
+  // (también a 320 px). Al cambiar de paso acerca el elemento si quedó
+  // fuera de la vista y pone el foco en «Siguiente».
   function positionTutorial(el) {
-    if (!tutorial) return;
-    const steps = casaTutorialSteps();
+    if (!tutorial || !el) return;
+    const steps = tutorialSteps();
     const step = steps[Math.min(tutorial.step, steps.length - 1)];
     const overlay = el.querySelector('.tutorial');
     if (!overlay) return;
     const hole = overlay.querySelector('.tutorial-hole');
     const card = overlay.querySelector('.tutorial-card');
     const target = el.querySelector(step.target);
-    const rect = target && target.getBoundingClientRect
+    let rect = target && target.getBoundingClientRect
       ? target.getBoundingClientRect() : null;
+    if (tutorialFocus && target && target.scrollIntoView && rect &&
+        (rect.bottom < 0 || rect.top > window.innerHeight)) {
+      const reducido = window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ block: 'center', behavior: reducido ? 'auto' : 'smooth' });
+      rect = target.getBoundingClientRect();
+    }
     if (rect && rect.width > 0 && rect.height > 0) {
       const pad = 6;
+      const left = Math.max(2, Math.min(rect.left - pad, window.innerWidth - 6));
+      const top = Math.max(2, Math.min(rect.top - pad, window.innerHeight - 6));
       hole.hidden = false;
-      hole.style.left = Math.max(2, rect.left - pad) + 'px';
-      hole.style.top = Math.max(2, rect.top - pad) + 'px';
-      hole.style.width = Math.min(window.innerWidth - 4, rect.width + pad * 2) + 'px';
-      hole.style.height = Math.min(window.innerHeight - 4, rect.height + pad * 2) + 'px';
+      hole.style.left = left + 'px';
+      hole.style.top = top + 'px';
+      hole.style.width = Math.max(4, Math.min(rect.width + pad * 2,
+        window.innerWidth - left - 2)) + 'px';
+      hole.style.height = Math.max(4, Math.min(rect.height + pad * 2,
+        window.innerHeight - top - 2)) + 'px';
       card.classList.toggle('tutorial-card-top',
         rect.top + rect.height / 2 > window.innerHeight * 0.52);
     } else {
       hole.hidden = true;
       card.classList.remove('tutorial-card-top');
     }
-    if (tutorialFocus) {
+    // Foco en «Siguiente» al abrir o cambiar de paso, y también si un
+    // repintado lo dejó fuera del bocadillo (diálogo modal).
+    if (tutorialFocus || !card.contains(document.activeElement)) {
       tutorialFocus = false;
       const next = overlay.querySelector('[data-tutorial-next]');
       if (next) next.focus({ preventScroll: true });
     }
+  }
+  // Botones de la guía y «?» de repetición, igual en todas las pestañas.
+  function bindTutorial(el) {
+    positionTutorial(el);
+    el.querySelectorAll('[data-tutorial-help]').forEach(b =>
+      b.addEventListener('click', () => {
+        if (startTutorial(b.dataset.tutorialHelp)) render();
+      }));
+    const tNext = el.querySelector('[data-tutorial-next]');
+    if (tNext) tNext.addEventListener('click', () => {
+      if (!tutorial) return;
+      if (tutorial.step >= tutorialSteps().length - 1) {
+        endTutorial(tutorial.id === 'casa'
+          ? '¡Ya está! Tu habitación, a tu manera 🛋️' : '¡Ya está! A disfrutar 🌱');
+      } else {
+        tutorial.step++; applyTutorialStep(); render();
+      }
+    });
+    const tSkip = el.querySelector('[data-tutorial-skip]');
+    if (tSkip) tSkip.addEventListener('click', () => endTutorial(null));
+    const tShop = el.querySelector('[data-tutorial-shop]');
+    if (tShop) tShop.addEventListener('click', () => {
+      endTutorial(null, { render: false, focus: false });
+      tiendaCat = 'decoracion'; setTab('tienda');
+    });
+    const tCard = el.querySelector('.tutorial-card');
+    if (tCard) tCard.addEventListener('keydown', e => {
+      if (e.key !== 'Tab') return;
+      const buttons = Array.from(tCard.querySelectorAll('button'));
+      if (!buttons.length) return;
+      const first = buttons[0], lastBtn = buttons[buttons.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault(); lastBtn.focus();
+      } else if (!e.shiftKey && document.activeElement === lastBtn) {
+        e.preventDefault(); first.focus();
+      }
+    });
+  }
+  // ── Habitaciones de Casa ───────────────────────────────────────────────
+  // Selector simple arriba de la habitación: un chip por estancia, el
+  // botón de comprar otra con su precio y un lápiz discreto para
+  // renombrar la activa. El inventario es compartido y cada habitación
+  // guarda su fondo, sus objetos y sus ambientes (lógica en logic.js).
+  function roomsBarHtml() {
+    const rooms = state.home.rooms || [];
+    const price = L.roomPrice(state);
+    return '<nav class="room-chips" aria-label="Habitaciones de tu casa" ' +
+      'data-tutorial="habitaciones">' +
+      rooms.map(r => '<button type="button" class="room-chip' +
+        (r.id === state.home.activeRoomId ? ' active' : '') +
+        '" data-room-id="' + esc(r.id) + '" aria-pressed="' +
+        (r.id === state.home.activeRoomId) + '">' + esc(r.name) + '</button>').join('') +
+      '<button type="button" class="room-chip room-rename" data-room-rename ' +
+      'aria-label="Renombrar la habitación activa" title="Renombrar">✎</button>' +
+      (price === null
+        ? '<button type="button" class="room-chip room-buy" data-room-buy disabled>' +
+          'Máximo</button>'
+        : '<button type="button" class="room-chip room-buy" data-room-buy>' +
+          '+ Habitación · 🪙 ' + price + '</button>') +
+      '</nav>';
+  }
+  function clearCasaSelection() {
+    selectedUid = null; casaPanel = null; casaDetail = null;
+    casaMore = false; moveMode = false;
+  }
+  // Comprar o renombrar: nombre de la lista o escrito, validado con la
+  // lógica. Comprar pide confirmación con el precio claro antes de
+  // cobrar; si faltan monedas se dice cuánto, sin cerrar el modal.
+  function openRoomModal(mode) {
+    const root = $('#modal-root');
+    const active = L.activeRoom(state);
+    const price = L.roomPrice(state);
+    if (mode === 'buy' && price === null) {
+      toast(['Ya tienes ' + D.MAX_ROOMS + ' habitaciones, el máximo. ¡Tu casa ya es grande!']);
+      return;
+    }
+    const used = new Set((state.home.rooms || []).map(r => r.name));
+    const freeNames = D.ROOM_NAMES.filter(n => !used.has(n));
+    const chosen = mode === 'buy'
+      ? (freeNames[0] || D.ROOM_NAMES[0]) : (active ? active.name : '');
+    const missing = mode === 'buy' ? Math.max(0, price - state.coins) : 0;
+    root.innerHTML = '<div class="modal-back"><div class="modal room-modal" role="dialog" ' +
+      'aria-label="' + (mode === 'buy' ? 'Comprar una habitación' : 'Renombrar la habitación') + '">' +
+      '<div class="spread"><h2>' + (mode === 'buy' ? '🚪 Habitación nueva' : '✎ Renombrar') +
+      '</h2><button type="button" class="btn small ghost" data-room-close>Cerrar</button></div>' +
+      (mode === 'buy'
+        ? '<p>Una estancia nueva para decorar desde tu inventario compartido. ' +
+          'Quedará como habitación activa para estrenarla.</p>' +
+          '<p class="room-price">Precio: <strong>🪙 ' + price + '</strong> · ' +
+          'tienes 🪙 ' + state.coins + '</p>' +
+          (missing
+            ? '<p class="room-missing" aria-live="polite">Te faltan 🪙 ' + missing +
+              '. Sin prisa: misiones, deseos y minijuegos van sumando.</p>'
+            : '')
+        : '<p class="muted">El nombre se verá también en las visitas.</p>') +
+      '<h3>Elige un nombre</h3><div class="room-names">' +
+      D.ROOM_NAMES.map(n => {
+        const taken = mode === 'buy' && used.has(n);
+        return '<button type="button" class="room-name-chip' +
+          (n === chosen ? ' active' : '') + '" data-room-name="' + esc(n) + '"' +
+          ' aria-pressed="' + (n === chosen) + '"' + (taken ? ' disabled' : '') + '>' +
+          esc(n) + '</button>';
+      }).join('') + '</div>' +
+      '<label><strong>O escribe el tuyo</strong>' +
+      '<input type="text" id="room-name-input" maxlength="24" value="' +
+      (mode === 'rename' ? esc(chosen) : '') +
+      '" placeholder="Nombre de la habitación"></label>' +
+      '<p class="room-error" data-room-error aria-live="polite" hidden></p>' +
+      '<div class="sheet-actions">' +
+      '<button type="button" class="btn" data-room-close>Cancelar</button>' +
+      '<button type="button" class="btn primary" data-room-confirm>' +
+      (mode === 'buy' ? 'Comprar · 🪙 ' + price : 'Guardar nombre') +
+      '</button></div></div></div>';
+    let picked = chosen;
+    const close = () => { root.innerHTML = ''; };
+    const error = root.querySelector('[data-room-error]');
+    const showError = msgs => {
+      error.textContent = (msgs || []).join(' ');
+      error.hidden = !error.textContent;
+    };
+    root.querySelectorAll('[data-room-close]').forEach(b =>
+      b.addEventListener('click', close));
+    root.querySelector('.modal-back').addEventListener('click',
+      e => { if (e.target === e.currentTarget) close(); });
+    root.querySelector('.room-modal').addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.stopPropagation(); close(); }
+    });
+    root.querySelectorAll('[data-room-name]').forEach(b =>
+      b.addEventListener('click', () => {
+        picked = b.dataset.roomName;
+        root.querySelector('#room-name-input').value = '';
+        root.querySelectorAll('[data-room-name]').forEach(x => {
+          x.classList.toggle('active', x === b);
+          x.setAttribute('aria-pressed', String(x === b));
+        });
+        showError([]);
+      }));
+    root.querySelector('[data-room-confirm]').addEventListener('click', () => {
+      const written = root.querySelector('#room-name-input').value.trim();
+      const name = written || picked;
+      const valid = L.validateRoomName(name);
+      if (!valid.ok) { showError([valid.msg]); return; }
+      const result = mode === 'buy'
+        ? L.buyRoom(state, name, Date.now())
+        : L.renameRoom(state, state.home.activeRoomId, name);
+      if (!result.ok) { showError(result.msgs); return; }
+      close();
+      clearCasaSelection(); preview = null;
+      save(); render(); toast(result.msgs);
+      const chip = document.querySelector(
+        '[data-room-id="' + state.home.activeRoomId + '"]');
+      if (chip) chip.focus({ preventScroll: true });
+    });
+    const input = root.querySelector('#room-name-input');
+    if (input) input.focus({ preventScroll: true });
   }
   function renderCasa(el) {
     if (needPet(el)) return;
     const pet = state.pet, home = state.home;
     if (selectedUid && !selectedPlaced()) selectedUid = null;
     // Primera entrada: guía automática una sola vez (saltable).
-    if (!tutorial && state.tutorials && !state.tutorials.casa && !preview) {
-      startCasaTutorial();
-    }
+    maybeStartTutorial('casa');
     const roomHome = preview ? preview.home : home;
-    let html = '<div class="casa-room-wrap" data-tutorial="habitacion">' +
+    let html = roomsBarHtml() +
+      '<div class="casa-room-wrap help-wrap" data-tutorial="habitacion">' +
       shellFrameHtml(roomHtml(pet, L.mood(state).face,
         preview ? 'Así quedaría: ' + preview.label : '¡Este es mi rincón!',
         roomHome, { touchable: true, editable: !preview, barHtml: placedBarHtml() }),
-        state.shell) +
-      '<button type="button" class="casa-help" data-casa-help ' +
-      'aria-label="Ayuda: ver el tutorial de la habitación">?</button></div>';
+        state.shell) + helpBtnHtml('casa') + '</div>';
     if (preview) {
       html += '<div class="preview-bar row"><strong>Vista previa:</strong> ' + esc(preview.label) +
         ' <button type="button" class="btn small primary" id="preview-apply">' +
@@ -798,36 +1077,19 @@
     el.innerHTML = html;
     bindPetTouch(el);
     bindRoomDrag(el);
-    positionTutorial(el);
-    // Tutorial
-    const tNext = el.querySelector('[data-tutorial-next]');
-    if (tNext) tNext.addEventListener('click', () => {
-      if (tutorial.step >= casaTutorialSteps().length - 1) {
-        endCasaTutorial('¡Ya está! Tu habitación, a tu manera 🛋️');
-      } else {
-        tutorial.step++; applyTutorialStep(); render();
-      }
-    });
-    const tSkip = el.querySelector('[data-tutorial-skip]');
-    if (tSkip) tSkip.addEventListener('click', () => endCasaTutorial(null));
-    const tShop = el.querySelector('[data-tutorial-shop]');
-    if (tShop) tShop.addEventListener('click', () => {
-      L.finishTutorial(state, 'casa');
-      tutorial = null; casaPanel = null; selectedUid = null; moveMode = false;
-      tiendaCat = 'decoracion'; save(); setTab('tienda');
-    });
-    const tCard = el.querySelector('.tutorial-card');
-    if (tCard) tCard.addEventListener('keydown', e => {
-      if (e.key !== 'Tab') return;
-      const buttons = Array.from(tCard.querySelectorAll('button'));
-      if (!buttons.length) return;
-      const first = buttons[0], lastBtn = buttons[buttons.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault(); lastBtn.focus();
-      } else if (!e.shiftKey && document.activeElement === lastBtn) {
-        e.preventDefault(); first.focus();
-      }
-    });
+    bindTutorial(el);
+    // Habitaciones: cambiar deselecciona y cierra las hojas.
+    el.querySelectorAll('[data-room-id]').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.roomId === state.home.activeRoomId) return;
+      const result = L.setActiveRoom(state, b.dataset.roomId);
+      if (!result.ok) { toast(result.msgs); return; }
+      clearCasaSelection(); preview = null;
+      save(); render();
+    }));
+    const roomBuy = el.querySelector('[data-room-buy]');
+    if (roomBuy) roomBuy.addEventListener('click', () => openRoomModal('buy'));
+    const roomRename = el.querySelector('[data-room-rename]');
+    if (roomRename) roomRename.addEventListener('click', () => openRoomModal('rename'));
     // Botones principales y hojas
     el.querySelectorAll('[data-casa-panel]').forEach(b => b.addEventListener('click', () => {
       casaPanel = casaPanel === b.dataset.casaPanel ? null : b.dataset.casaPanel;
@@ -840,8 +1102,6 @@
     if (closeBtn) closeBtn.addEventListener('click', () => {
       casaPanel = null; casaDetail = null; render();
     });
-    const helpBtn = el.querySelector('[data-casa-help]');
-    if (helpBtn) helpBtn.addEventListener('click', () => { startCasaTutorial(); render(); });
     const goShop = el.querySelector('[data-go-shop-decor]');
     if (goShop) goShop.addEventListener('click', () => {
       casaPanel = null; tiendaCat = 'decoracion'; setTab('tienda');
@@ -937,9 +1197,18 @@
       preview = null; selectedUid = null; casaPanel = null;
       act(L.loadAmbient(state, +b.dataset.loadAmbient - 1, Date.now()));
     }));
-    el.querySelectorAll('[data-placed-action]').forEach(b => b.addEventListener('click', () => {
+    el.querySelectorAll('[data-placed-action]').forEach(b => b.addEventListener('click', e => {
+      // El clic del gesto que seleccionó puede recaer en la mini-barra
+      // recién aparecida (p. ej. en el «✕»): ese no cuenta.
+      if (suppressRoomClick && Date.now() < suppressRoomClick.until &&
+          Math.hypot(e.clientX - suppressRoomClick.x,
+            e.clientY - suppressRoomClick.y) < 14) return;
       if (!selectedUid) return;
       const action = b.dataset.placedAction;
+      if (action === 'deselect') {
+        selectedUid = null; casaMore = false; moveMode = false; render();
+        return;
+      }
       if (action === 'move') {
         moveMode = !moveMode; render();
         if (moveMode) {
@@ -1019,9 +1288,18 @@
   }
   // Arrastrar objetos con dedo o ratón (Pointer Events, sin que la página
   // se mueva) y alternativa tocar objeto + tocar sitio para soltarlo.
+  // Deseleccionar: tocar otra vez el objeto seleccionado, tocar el
+  // fondo vacío, el «✕» de la mini-barra o Escape. Antes no había
+  // forma de soltar la selección tocando el objeto: el pointerup lo
+  // reseleccionaba siempre (selectedUid = uid) y el clic posterior
+  // caía en .placed-item, que el handler del fondo excluía; y el fondo
+  // solo contaba dentro de la habitación, no el marco de la carcasa.
   function bindRoomDrag(el) {
     const room = el.querySelector('.editable-room');
     if (!room) return;
+    const deselect = () => {
+      selectedUid = null; casaMore = false; moveMode = false; render();
+    };
     const toPercent = e => {
       const rect = room.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
@@ -1035,13 +1313,14 @@
         const uid = item.dataset.uid;
         const placed = state.home.placed.find(o => o.uid === uid);
         if (!placed) return;
+        const wasSelected = selectedUid === uid;
         const offset = { x: placed.x - start.x, y: placed.y - start.y };
         let moved = false;
         try { item.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
         const onMove = ev => {
           const pos = toPercent(ev);
           if (!pos) return;
-          if (Math.abs(pos.x - start.x) + Math.abs(pos.y - start.y) > 1.5) moved = true;
+          if (Math.abs(pos.x - start.x) + Math.abs(pos.y - start.y) > 2.2) moved = true;
           if (!moved) return;
           ev.preventDefault();
           const clamped = L.clampPlaced(pos.x + offset.x, pos.y + offset.y, placed.size,
@@ -1055,21 +1334,49 @@
           item.removeEventListener('pointermove', onMove);
           item.removeEventListener('pointerup', onUp);
           item.removeEventListener('pointercancel', onUp);
-          selectedUid = uid; casaMore = false;
-          if (moved) suppressRoomClickUntil = Date.now() + 150;
-          if (moved && item.dataset.dragX) {
-            L.movePlaced(state, uid, +item.dataset.dragX, +item.dataset.dragY, Date.now());
-            save();
+          // El clic que sigue a este gesto puede recaer en el fondo al
+          // recrearse el objeto: se ignora solo ese, en el mismo punto
+          // y al instante; un toque rápido en otro sitio sí deselecciona.
+          suppressRoomClick = { until: Date.now() + 400,
+            x: ev.clientX, y: ev.clientY };
+          if (ev.type === 'pointercancel') { render(); return; }
+          if (moved) {
+            // Arrastrar selecciona y mueve; nunca deselecciona.
+            selectedUid = uid; casaMore = false; moveMode = false;
+            if (item.dataset.dragX) {
+              L.movePlaced(state, uid, +item.dataset.dragX, +item.dataset.dragY, Date.now());
+              save();
+            }
+            render();
+          } else if (wasSelected && !tutorial) {
+            deselect(); // tocar otra vez el seleccionado lo suelta, sin moverlo
+          } else {
+            selectedUid = uid; casaMore = false; render();
           }
-          render();
         };
         item.addEventListener('pointermove', onMove);
         item.addEventListener('pointerup', onUp);
         item.addEventListener('pointercancel', onUp);
         e.preventDefault();
       });
+      // Teclado: Enter/Espacio sobre el objeto enfocado (ya seleccionado
+      // por el foco) lo deselecciona; el clic de ratón/dedo ya lo
+      // resuelve el pointerup y aquí se ignora para no alternar dos veces.
+      item.addEventListener('click', e => {
+        if (e.detail !== 0 || tutorial || preview) return;
+        if (selectedUid === item.dataset.uid) {
+          suppressFocusSelectUntil = Date.now() + 250;
+          deselect();
+          const again = document.querySelector(
+            '.placed-item[data-uid="' + item.dataset.uid + '"]');
+          if (again) again.focus({ preventScroll: true });
+        } else {
+          selectedUid = item.dataset.uid; casaMore = false; render();
+        }
+      });
       item.addEventListener('focus', () => {
         if (tutorial || selectedUid === item.dataset.uid) return;
+        if (Date.now() < suppressFocusSelectUntil) return;
         selectedUid = item.dataset.uid; casaMore = false; render();
         const again = document.querySelector('.placed-item[data-uid="' + selectedUid + '"]');
         if (again) again.focus({ preventScroll: true });
@@ -1089,20 +1396,25 @@
         if (again) again.focus({ preventScroll: true });
       });
     });
-    room.addEventListener('click', e => {
+    // Fondo vacío: dentro de la habitación y también el marco de la
+    // carcasa que la rodea. Con «Mover» activado, tocar un sitio de la
+    // habitación suelta ahí el objeto; tocar fuera deselecciona.
+    const wrap = el.querySelector('.casa-room-wrap') || room;
+    wrap.addEventListener('click', e => {
       if (!selectedUid || preview || tutorial) return;
-      if (Date.now() < suppressRoomClickUntil) return;
-      if (e.target.closest('.placed-item, .pet-touch, .bubble, .room-name, .placed-bar')) return;
-      // Con «Mover» activado, tocar un sitio suelta ahí el objeto
-      // (alternativa al arrastre); sin él, tocar fuera deselecciona.
-      if (moveMode) {
+      if (suppressRoomClick && Date.now() < suppressRoomClick.until &&
+          Math.hypot(e.clientX - suppressRoomClick.x,
+            e.clientY - suppressRoomClick.y) < 14) return;
+      if (e.target.closest('.placed-item, .pet-touch, .bubble, .room-name, ' +
+          '.placed-bar, [data-tutorial-help]')) return;
+      if (moveMode && room.contains(e.target)) {
         const pos = toPercent(e);
         if (!pos) return;
         const result = L.movePlaced(state, selectedUid, pos.x, pos.y, Date.now());
         if (result.ok) { moveMode = false; save(); render(); }
         return;
       }
-      selectedUid = null; casaMore = false; render();
+      deselect();
     });
   }
   function copyText(text, okMsg) {
@@ -1210,6 +1522,12 @@
       x.fillText(pet.name + ' · ' + state.social.friendCode, 450, 592);
       x.font = 'bold 26px system-ui, sans-serif'; x.fillStyle = 'rgba(36,53,43,.75)';
       x.fillText('Cascarín', 450, 44);
+      // La postal es de la habitación activa (espejos de home).
+      const roomName = L.activeRoom(state) ? L.activeRoom(state).name : '';
+      if (roomName) {
+        x.font = 'bold 22px system-ui, sans-serif';
+        x.fillText('«' + roomName + '»', 450, 76);
+      }
       const saveBlob = blob => {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob); a.download = 'postal-cascarin.png'; a.click();
@@ -1228,20 +1546,23 @@
   }
   function renderJugar(el) {
     if (needPet(el)) return;
-    el.innerHTML = '<div class="card"><h2>🎮 Minijuegos</h2>' +
-      '<p class="muted">Gana monedas y sube habilidades. Cuestan un poco de energía y hambre.</p>' +
-      '<div class="grid">' +
-      '<button class="item game-card" id="play-stars"><span class="ic">⭐</span><span class="info">' +
+    maybeStartTutorial('jugar');
+    el.innerHTML = '<div class="card"><div class="card-head"><h2>🎮 Minijuegos</h2>' +
+      helpBtnHtml('jugar') + '</div>' +
+      '<p class="muted" data-tutorial="jugar-recompensas">Gana monedas y sube habilidades. Cuestan un poco de energía y hambre.</p>' +
+      '<div class="grid" data-tutorial="jugar-lista">' +
+      '<button class="item game-card" id="play-stars" data-tutorial="jugar-estrellas"><span class="ic">⭐</span><span class="info">' +
       '<span class="name">Atrapar estrellas</span><div class="desc">Toca las estrellas que caen durante 30 segundos. Sube Reflejos.</div>' +
       '<div class="desc">Récord: ' + state.records.stars + '</div></span></button>' +
       '<button class="item game-card" id="play-snake"><span class="ic">🐍</span><span class="info">' +
       '<span class="name">La serpiente</span><div class="desc">Come manzanas deslizando el dedo. En ordenador: flechas o WASD. Sube Agilidad.</div>' +
       '<div class="desc">Récord: ' + state.records.snake + ' manzanas</div></span></button>' +
-      '</div></div>';
+      '</div></div>' + tutorialHtml();
     $('#play-stars').addEventListener('click', () =>
       window.CascarinGames.stars(score => act(L.minigameFinish(state, 'stars', score, Date.now()))));
     $('#play-snake').addEventListener('click', () =>
       window.CascarinGames.snake(score => act(L.minigameFinish(state, 'snake', score, Date.now()))));
+    bindTutorial(el);
   }
   function itemHtml(icon, name, desc, right) {
     return '<div class="item"><span class="ic">' + icon + '</span><div class="info">' +
@@ -1390,7 +1711,7 @@
       '<div class="decor-meta">' + meta.join(' · ') + '</div>' + main + '</div>';
   }
   function shopGridHtml(infos) {
-    return '<div class="shop-grid">' + infos.map(i => shopCardHtml(i)).join('') + '</div>';
+    return '<div class="shop-grid" data-tutorial="tienda-productos">' + infos.map(i => shopCardHtml(i)).join('') + '</div>';
   }
   function offerInfo() {
     const offer = state.shop.offer;
@@ -1404,7 +1725,7 @@
     if (tiendaCat === 'hoy') {
       const special = shopInfo('special', state.shop.special);
       const offer = offerInfo();
-      let html = '<div class="shop-grid">' +
+      let html = '<div class="shop-grid" data-tutorial="tienda-productos">' +
         shopCardHtml(special, '<span class="badge">⭐ Especial de hoy</span>');
       if (offer && !(offer.kind === 'special' && offer.id === special.id)) {
         html += shopCardHtml(offer, '<span class="badge">Oferta del día</span>');
@@ -1582,15 +1903,17 @@
   }
   function renderTienda(el) {
     if (needPet(el)) return;
+    maybeStartTutorial('tienda');
     el.innerHTML = '<div class="card shop-card-wrap"><div class="spread">' +
-      '<h2>🛒 Tienda</h2><span class="badge">🪙 ' + state.coins + '</span></div>' +
-      '<nav class="shop-cats" aria-label="Categorías de la tienda">' +
+      '<h2>🛒 Tienda</h2><span class="row"><span class="badge">🪙 ' + state.coins +
+      '</span>' + helpBtnHtml('tienda') + '</span></div>' +
+      '<nav class="shop-cats" aria-label="Categorías de la tienda" data-tutorial="tienda-categorias">' +
       SHOP_CATS.map(([id, icon, label]) =>
         '<button type="button" class="shop-cat' + (tiendaCat === id ? ' active' : '') +
         '" data-tienda-cat="' + id + '" aria-pressed="' + (tiendaCat === id) + '">' +
         '<span aria-hidden="true">' + icon + '</span>' + label + '</button>').join('') +
       '</nav><p class="muted shop-note">' + SHOP_NOTES[tiendaCat] + '</p>' +
-      tiendaBodyHtml() + '</div>';
+      tiendaBodyHtml() + '</div>' + tutorialHtml();
     el.querySelectorAll('[data-tienda-cat]').forEach(b => b.addEventListener('click', () => {
       tiendaCat = b.dataset.tiendaCat; render();
     }));
@@ -1620,25 +1943,29 @@
       act(L.setShell(state, kind === 'shell-pattern' ? { pattern: id } : { sticker: id },
         Date.now()));
     }));
+    bindTutorial(el);
   }
   function renderHuerto(el) {
     if (needPet(el)) return;
+    maybeStartTutorial('huerto');
     const inv = state.inventory, now = Date.now();
     const seedOptions = Object.values(D.CROPS).map(c =>
       '<button class="btn small' + (selectedSeed === c.id ? ' primary' : '') + '" data-seed="' + c.id + '">' +
       c.icon + ' ' + c.name + ' × ' + (inv.seeds[c.id] || 0) + '</button>').join(' ');
-    let html = '<div class="card"><h2>🌱 Huerto</h2>' +
+    let html = '<div class="card"><div class="card-head"><h2>🌱 Huerto</h2>' +
+      helpBtnHtml('huerto') + '</div>' +
       '<p class="muted">Elige semilla y toca un bancal libre. Regar acelera el crecimiento; si te olvidas, no se muere nada.</p>' +
-      '<div class="row">' + seedOptions + '</div><div class="grid cols2" style="margin-top:12px">';
+      '<div class="row" data-tutorial="huerto-semillas">' + seedOptions +
+      '</div><div class="grid cols2" style="margin-top:12px" data-tutorial="huerto-bancales">';
     state.garden.forEach((p, i) => {
       if (!p.unlocked) {
         const cost = i === 4 ? 150 : 300;
-        html += '<div class="plot locked"><div class="crop">🔒</div><div class="pname">Bancal cerrado</div>' +
+        html += '<div class="plot locked"' + (i === 0 ? ' data-tutorial="huerto-bancal"' : '') + '><div class="crop">🔒</div><div class="pname">Bancal cerrado</div>' +
           '<button class="btn small primary" data-expand>Abrir · 🪙 ' + cost + '</button></div>';
         return;
       }
       if (!p.crop) {
-        html += '<div class="plot"><div class="crop">🟤</div><div class="pname">Bancal ' + (i + 1) + ' libre</div>' +
+        html += '<div class="plot"' + (i === 0 ? ' data-tutorial="huerto-bancal"' : '') + '><div class="crop">🟤</div><div class="pname">Bancal ' + (i + 1) + ' libre</div>' +
           '<div class="row"><button class="btn small primary" data-plant="' + i + '">Plantar ' +
           D.CROPS[selectedSeed].icon + '</button></div></div>';
         return;
@@ -1646,7 +1973,7 @@
       const crop = D.CROPS[p.crop], prog = L.cropProgress(p, now), ready = prog >= 1;
       const phase = ready ? crop.icon : prog < 0.33 ? '🌱' : prog < 0.75 ? '🌿' : crop.icon;
       const mins = Math.max(0, Math.ceil((L.cropReadyAt(p) - now) / 60000));
-      html += '<div class="plot"><div class="crop">' + phase + '</div><div class="pname">' + crop.name + '</div>' +
+      html += '<div class="plot"' + (i === 0 ? ' data-tutorial="huerto-bancal"' : '') + '><div class="crop">' + phase + '</div><div class="pname">' + crop.name + '</div>' +
         '<div class="progress"><i style="width:' + Math.round(prog * 100) + '%"></i></div>' +
         '<div style="text-align:center;font-size:13px">' + (ready ? '¡Listo para cosechar!' :
           'Quedan ~' + mins + ' min' + (p.wateredUntil > now ? ' · regado 💧' : '')) + '</div>' +
@@ -1657,7 +1984,7 @@
         '</div></div>';
     });
     html += '</div></div>';
-    html += '<div class="card"><h2>🍳 Cocina</h2><p class="muted">Los platos llenan más que la comida de tienda y dejan un bonus de 2 horas.</p><div class="grid">';
+    html += '<div class="card" data-tutorial="huerto-cocina"><h2>🍳 Cocina</h2><p class="muted">Los platos llenan más que la comida de tienda y dejan un bonus de 2 horas.</p><div class="grid">';
     for (const r of D.RECIPES) {
       const known = state.recipesSeen.includes(r.id) || L.canCook(state, r);
       if (!known) {
@@ -1682,7 +2009,7 @@
     const ings = Object.entries(inv.ingredients).filter(([, n]) => n > 0);
     html += '<h3>🧺 Ingredientes</h3><p class="muted">' + (ings.length
       ? ings.map(([id, n]) => D.CROPS[id].icon + ' ' + D.CROPS[id].name + ' × ' + n).join(' · ')
-      : 'Aún no has cosechado nada.') + '</p></div>';
+      : 'Aún no has cosechado nada.') + '</p></div>' + tutorialHtml();
     el.innerHTML = html;
     el.querySelectorAll('[data-seed]').forEach(b => b.addEventListener('click', () => { selectedSeed = b.dataset.seed; render(); }));
     el.querySelectorAll('[data-plant]').forEach(b => b.addEventListener('click', () => act(L.plant(state, +b.dataset.plant, selectedSeed, Date.now()))));
@@ -1693,18 +2020,21 @@
     el.querySelectorAll('[data-cook]').forEach(b => b.addEventListener('click', () => act(L.cook(state, b.dataset.cook, Date.now()))));
     el.querySelectorAll('[data-feed-dish]').forEach(b => b.addEventListener('click', () => act(L.feedDish(state, 'dish', b.dataset.feedDish, Date.now()))));
     el.querySelectorAll('[data-feed-special]').forEach(b => b.addEventListener('click', () => act(L.feedDish(state, 'special', b.dataset.feedSpecial, Date.now()))));
+    bindTutorial(el);
   }
   function renderFicha(el) {
     if (needPet(el)) return;
+    maybeStartTutorial('ficha');
     const pet = state.pet;
     const favName = state.favorite.discovered
       ? (D.BASICS[state.favorite.id] ? D.BASICS[state.favorite.id].name
         : (D.RECIPES.find(r => r.id === state.favorite.id) || {}).name || state.favorite.id)
       : '?';
-    let html = '<div class="card"><h2>📋 Ficha de ' + esc(pet.name) + '</h2>' +
-      '<p class="muted">Favorito: <strong>' + esc(favName) + '</strong>' +
+    let html = '<div class="card"><div class="card-head"><h2>📋 Ficha de ' +
+      esc(pet.name) + '</h2>' + helpBtnHtml('ficha') + '</div>' +
+      '<p class="muted" data-tutorial="ficha-favorito">Favorito: <strong>' + esc(favName) + '</strong>' +
       (state.favorite.discovered ? ' 💖' : ' (prueba a darle cosas ricas)') + '</p>' +
-      '<h3>🎯 Misiones de hoy</h3>' +
+      '<h3 data-tutorial="ficha-misiones">🎯 Misiones de hoy</h3>' +
       state.missions.list.map((m, i) =>
         '<div class="mission"><div class="info"><strong>' + esc(m.name) + '</strong>' +
         '<div class="progress"><i style="width:' + Math.round(m.progress / m.target * 100) + '%"></i></div>' +
@@ -1712,7 +2042,7 @@
         (m.claimed ? '<span class="badge">Reclamada</span>'
           : '<button class="btn small primary" data-claim="' + i + '"' +
             (m.progress >= m.target ? '' : ' disabled') + '>Reclamar</button>') + '</div>').join('') +
-      '<h3>💪 Habilidades</h3>' +
+      '<h3 data-tutorial="ficha-habilidades">💪 Habilidades</h3>' +
       Object.entries(D.SKILLS).map(([k, sk]) => {
         const s = state.skills[k];
         return '<div class="skill-row"><div class="spread"><strong>' + sk.icon + ' ' + sk.name + '</strong>' +
@@ -1720,12 +2050,12 @@
           '<div class="progress"><i style="width:' + Math.min(100, s.xp) + '%"></i></div>' +
           '<span class="muted">' + sk.desc + ' La dominante decide su forma al evolucionar.</span></div>';
       }).join('') + '</div>';
-    html += '<div class="card"><h2>🎭 Personalidad</h2><div class="trait-grid">' +
+    html += '<div class="card"><h2>🎭 Personalidad</h2><div class="trait-grid" data-tutorial="ficha-rasgos">' +
       D.TRAITS.map(t => state.traits[t.id]
         ? '<div class="trait"><strong>' + t.icon + ' ' + t.name + '</strong><div class="muted">' + t.effect + '</div></div>'
         : '<div class="trait locked"><strong>?</strong><div class="muted">Rasgo por descubrir</div></div>').join('') +
       '</div></div>';
-    html += '<div class="card"><h2>🏆 Logros (' + state.achievements.length + '/' + D.ACHIEVEMENTS.length + ')</h2><div class="grid cols2">' +
+    html += '<div class="card" data-tutorial="ficha-logros"><h2>🏆 Logros (' + state.achievements.length + '/' + D.ACHIEVEMENTS.length + ')</h2><div class="grid cols2">' +
       D.ACHIEVEMENTS.map(a => {
         const got = state.achievements.includes(a.id);
         return '<div class="trait' + (got ? '' : ' locked') + '"><strong>' + (got ? '🏆 ' : '🔒 ') +
@@ -1742,9 +2072,10 @@
         '<li><time>' + new Date(d.at).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) +
         '</time>' + esc(d.text) + '</li>').join('')
         : '<li class="muted">Aún no ha pasado nada.</li>') + '</ul></div>';
-    el.innerHTML = html;
+    el.innerHTML = html + tutorialHtml();
     el.querySelectorAll('[data-claim]').forEach(b => b.addEventListener('click', () =>
       act(L.claimMission(state, +b.dataset.claim, Date.now()))));
+    bindTutorial(el);
   }
   function neighborCard(n, i) {
     const stage = D.STAGES.find(x => x.id === n.stage) || D.STAGES[0];
@@ -1784,7 +2115,7 @@
   }
   function inboxHtml() {
     const inbox = state.social.inbox || [];
-    let html = '<div class="card"><h2>🎁 Bandeja de regalos</h2>';
+    let html = '<div class="card" data-tutorial="visitas-bandeja"><h2>🎁 Bandeja de regalos</h2>';
     if (!inbox.length) {
       return html + '<p class="muted">No tienes regalos pendientes. Cuando un amigo te ' +
         'regale decoración, una semilla o comida, aparecerá aquí para aceptarlo.</p></div>';
@@ -1966,16 +2297,18 @@
     const favs = visible.filter(n => state.social.favorites.includes(n.id));
     const rest = visible.filter(n => !state.social.favorites.includes(n.id));
     const ordered = favs.concat(rest);
-    el.innerHTML = '<div class="card"><h2>👋 Visitas</h2>' +
+    maybeStartTutorial('visitas');
+    el.innerHTML = '<div class="card"><div class="card-head"><h2>👋 Visitas</h2>' +
+      helpBtnHtml('visitas') + '</div>' +
       '<p class="muted">' + (demo
         ? 'Estos son cascarines de ejemplo para practicar: su habitación, pegatinas, regalos y ayudas funcionan igual que con jugadores de verdad. Al conectar tu cuenta con Google verás a gente real.'
         : 'Cascarines de otros jugadores. Visita su habitación, déjale una pegatina, regálale algo de verdad o échale una mano.') + '</p>' +
       '<h3>Tu código de amigo</h3>' +
-      '<div class="spread"><span class="friend-code" id="friend-code">' +
+      '<div class="spread" data-tutorial="visitas-codigo"><span class="friend-code" id="friend-code">' +
       esc(state.social.friendCode) + '</span>' +
       '<button class="btn small" id="copy-code">Copiar</button></div>' +
       '<p class="muted">Compártelo para que te encuentren. Nunca se muestra tu correo.</p>' +
-      '<h3>Buscar por código</h3><div class="row">' +
+      '<h3>Buscar por código</h3><div class="row" data-tutorial="visitas-buscar">' +
       '<input type="text" id="find-code-input" maxlength="12" placeholder="CAS-XXXX" ' +
       'style="flex:1;min-width:130px" aria-label="Código de amigo">' +
       '<button class="btn small primary" id="find-code-btn">Buscar</button></div>' +
@@ -1988,7 +2321,7 @@
       '<button class="btn primary small" id="save-profile">Guardar perfil</button></div>' +
       inboxHtml() +
       (favs.length ? '<h3 style="margin:4px 2px">⭐ Favoritos</h3>' : '') +
-      '<div class="grid cols2">' +
+      '<div class="grid cols2" data-tutorial="visitas-lista">' +
       ordered.map(n => neighborCard(n, list.indexOf(n))).join('') + '</div>' +
       (ordered.length ? '' : '<div class="card"><p class="muted">No hay cascarines que visitar ahora mismo.</p></div>') +
       '<div class="card"><h2>📖 Libro de visitas</h2>' + guestbookHtml() + '</div>' +
@@ -2000,7 +2333,7 @@
             return '<div class="spread"><span>' + esc(label) + '</span>' +
               '<button class="btn small" data-unblock="' + esc(id) + '">Desbloquear</button></div>';
           }).join('') + '</div>'
-        : '');
+        : '') + tutorialHtml();
     $('#copy-code').addEventListener('click', () => copyText(
       '¡Ven a visitar a ' + state.pet.name + ' en Cascarín! Mi código de amigo es ' +
       state.social.friendCode, 'Código copiado: ' + state.social.friendCode));
@@ -2078,19 +2411,38 @@
       toast(['Desbloqueado. Podrás volver a visitarlo.']);
       save(); render();
     }));
+    bindTutorial(el);
   }
-  function openVisit(n) {
+  function openVisit(n, roomId) {
     const stage = D.STAGES.find(x => x.id === n.stage) || D.STAGES[0];
     const root = $('#modal-root');
     const fav = state.social.favorites.includes(n.id);
     const hostPet = { name: n.petName, petName: n.petName, color: n.color, stage: n.stage,
       variant: n.variant, accessory: n.accessory };
     const giftables = L.giftableItems(state).slice(0, 8);
+    // Habitaciones del anfitrión en modo lectura, si su vista pública
+    // las trae; el vecino de ejemplo solo trae su rincón, como antes.
+    const hostView = L.homeView(n.home || {});
+    const hostRooms = n.home && Array.isArray(n.home.rooms) && n.home.rooms.length
+      ? hostView.rooms : null;
+    const hostRoom = hostRooms
+      ? (hostRooms.find(r => r.id === roomId) ||
+         hostRooms.find(r => r.id === hostView.activeRoomId) || hostRooms[0])
+      : null;
+    const hostHome = hostRoom
+      ? { slots: hostRoom.slots, placed: hostRoom.placed } : (n.home || {});
     root.innerHTML = '<div class="modal-back"><div class="modal">' +
       '<div class="spread"><h2>👋 Habitación de ' + esc(n.petName) + '</h2>' +
       '<button class="btn small ghost" id="visit-close">Cerrar</button></div>' +
+      (hostRooms && hostRooms.length > 1
+        ? '<nav class="room-chips" aria-label="Habitaciones de ' + esc(n.petName) + '">' +
+          hostRooms.map(r => '<button type="button" class="room-chip' +
+            (r.id === hostRoom.id ? ' active' : '') + '" data-visit-room="' +
+            esc(r.id) + '" aria-pressed="' + (r.id === hostRoom.id) + '">' +
+            esc(r.name) + '</button>').join('') + '</nav>'
+        : '') +
       shellFrameHtml(roomHtml(hostPet, 'bien', '¡Hola! Soy ' + n.petName + ' 👋',
-        n.home || {}, { touchable: true }), n.shell || state.shell) +
+        hostHome, { touchable: true }), n.shell || state.shell) +
       '<p class="muted">Cascarín de ' + esc(n.nickname) + ' · ' + stage.name + ' ' +
       (D.VARIANTS[n.variant] ? D.VARIANTS[n.variant].name : '') + ' · Nivel ' + n.level +
       '. Estás de visita: puedes dejar gestos, pero no tocar sus cosas.</p>' +
@@ -2132,6 +2484,8 @@
       '</div></div>';
     const close = () => { root.innerHTML = ''; };
     $('#visit-close').addEventListener('click', close);
+    root.querySelectorAll('[data-visit-room]').forEach(b =>
+      b.addEventListener('click', () => openVisit(n, b.dataset.visitRoom)));
     root.querySelector('.modal-back').addEventListener('click', e => { if (e.target === e.currentTarget) close(); });
     bindPetTouch(root);
     const react = text => {
@@ -2314,24 +2668,33 @@
       const el = $('#tab-' + name);
       el.hidden = name !== tab;
       if (name === tab) fn(el);
+      else el.querySelectorAll('.tutorial').forEach(n => n.remove());
     }
     document.querySelectorAll('.tabbar button').forEach(b =>
       b.classList.toggle('active', b.dataset.tab === tab));
   }
-  function setTab(name) { tab = name; if (name === 'visitas') neighbors = null; render(); window.scrollTo(0, 0); }
+  function setTab(name) {
+    // Cambiar de pestaña con una guía abierta la da por vista, para
+    // que no quede huérfana en la pestaña anterior.
+    if (tutorial && tutorial.id !== name) {
+      endTutorial(null, { render: false, focus: false });
+    }
+    tab = name; if (name === 'visitas') neighbors = null; render(); window.scrollTo(0, 0);
+  }
   document.querySelectorAll('.tabbar button').forEach(b =>
     b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#account-btn').addEventListener('click', openAccount);
-  // Escape: salta el tutorial, o cierra la hoja de Casa, o deselecciona.
+  // Escape: salta el tutorial de la pestaña, o cierra la hoja de Casa,
+  // o deselecciona el objeto.
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || tab !== 'casa') return;
-    if (tutorial) { endCasaTutorial(null); return; }
-    if ($('#modal-root').children.length) return;
+    if (e.key !== 'Escape') return;
+    if (tutorial) { endTutorial(null); return; }
+    if (tab !== 'casa' || $('#modal-root').children.length) return;
     if (casaPanel) { casaPanel = null; casaDetail = null; render(); }
     else if (selectedUid) { selectedUid = null; casaMore = false; moveMode = false; render(); }
   });
   window.addEventListener('resize', () => {
-    if (tutorial && tab === 'casa') positionTutorial($('#tab-casa'));
+    if (tutorial) positionTutorial($('#tab-' + tab));
   });
   S.onStatus(renderSync);
 

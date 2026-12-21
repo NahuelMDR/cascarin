@@ -784,12 +784,32 @@ button.theme-card:focus-visible,
 .room .placed-item.size-pequeno{width:min(16%,84px)}
 .room .placed-item.size-mediano{width:min(24%,128px)}
 .room .placed-item.size-grande{width:min(34%,184px)}
-.room .placed-item.slot-alfombra{aspect-ratio:2.2;filter:none}
+/* Alfombra colocada: sin la elipse ni el alto fijo del antiguo hueco
+   (.slot-alfombra), que la dejaba como una tira fina de 44 px. */
+.room .placed-item.slot-alfombra{
+  aspect-ratio:2.2;filter:none;height:auto;display:block;
+  background:none;box-shadow:none;border-radius:50%;
+}
 .room .placed-item.slot-alfombra.size-pequeno{width:min(30%,150px)}
 .room .placed-item.slot-alfombra.size-mediano{width:min(44%,230px)}
 .room .placed-item.slot-alfombra.size-grande{width:min(58%,320px)}
 .placed-img{width:100%;height:100%}
 .placed-img img{width:100%;height:100%}
+/* El PNG de la alfombra es cuadrado con márgenes transparentes: con
+   object-fit:contain se vería pequeña y centrada. Se escala para que
+   el dibujo llene el contenedor ancho y bajo, recortando el aire. */
+.room .placed-item.slot-alfombra .placed-img{
+  position:relative;overflow:hidden;border-radius:50%;
+}
+.room .placed-item.slot-alfombra .placed-img img{
+  position:absolute;left:50%;top:50%;width:124%;height:auto;
+  max-width:none;max-height:none;transform:translate(-50%,-50%);
+}
+/* La lámpara de pie es alta y estrecha en su PNG cuadrado: un poco
+   más de ancho para que se lea como lámpara y no como un palito. */
+.room .placed-item[data-decor="lampara-pie"].size-pequeno{width:min(19%,96px)}
+.room .placed-item[data-decor="lampara-pie"].size-mediano{width:min(28%,148px)}
+.room .placed-item[data-decor="lampara-pie"].size-grande{width:min(38%,204px)}
 .placed-img .img-fallback{font-size:clamp(30px,11vw,54px)}
 .room .placed-item.editable{
   cursor:grab;
@@ -1131,3 +1151,87 @@ button.theme-card:focus-visible,
 .casa-sheet-tab span{font-size:17px;line-height:1}
 .casa-sheet-tab.active{background:var(--accent);border-color:var(--accent);color:#fff}
 .casa-sheet-tab:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+/* ---------- Ayuda guiada en todas las pestañas + habitaciones ----------
+   «?» discreto en la cabecera de cada pestaña (sobre la habitación en
+   Inicio y Casa), chips de habitaciones compactos que envuelven sin
+   desbordar a 320 px y modal de nombre con la lista y texto libre. */
+.help-wrap{position:relative;max-width:100%}
+.card-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.card-head h2{margin:0;min-width:0;overflow-wrap:anywhere}
+.tab-help{position:static;flex:0 0 auto;width:32px;height:32px}
+.help-wrap .tab-help{position:absolute;top:8px;right:8px;z-index:35}
+.spread .row{align-items:center}
+.room-chips{
+  display:flex;flex-wrap:wrap;gap:6px;align-items:center;
+  max-width:100%;margin:2px 0 8px;
+}
+.room-chip{
+  flex:0 1 auto;min-width:0;max-width:min(46vw,180px);min-height:38px;
+  padding:7px 12px;border-radius:999px;cursor:pointer;
+  border:1px solid var(--line);background:#fff;font:inherit;
+  font-size:13.5px;font-weight:800;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  box-shadow:0 2px 7px rgba(36,80,55,.08);
+}
+.room-chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.room-chip.room-buy{color:var(--accent);border-color:var(--accent);background:var(--soft)}
+.room-chip.room-buy[disabled]{color:var(--muted);border-color:var(--line);
+  background:var(--soft);cursor:not-allowed;box-shadow:none}
+.room-chip.room-rename{padding:7px 10px}
+.room-chip:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.modal .room-chips{margin-bottom:10px}
+.room-modal h3{margin:12px 0 8px;font-size:15px}
+.room-names{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+.room-name-chip{
+  flex:0 1 auto;min-width:0;max-width:100%;min-height:40px;
+  padding:8px 12px;border-radius:999px;cursor:pointer;
+  border:1px solid var(--line);background:var(--soft);font:inherit;
+  font-size:13.5px;font-weight:700;color:var(--ink);
+  white-space:normal;overflow-wrap:anywhere;
+}
+.room-name-chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.room-name-chip[disabled]{opacity:.45;cursor:not-allowed;text-decoration:line-through}
+.room-name-chip:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.room-price{font-size:16px;margin:8px 0}
+.room-missing{
+  background:#fff7dc;border:1px solid #f2df9e;border-radius:14px;
+  padding:10px 12px;font-weight:700;
+}
+.room-error{
+  background:#fff0f0;border:1px solid #f3c2c2;border-radius:14px;
+  padding:10px 12px;font-weight:700;color:#b23b3b;
+}
+.placed-bar-btn.placed-bar-close{flex:.55 1 0;font-size:15px}
+@media(max-width:340px){
+  .room-chip{font-size:12.5px;padding:7px 9px}
+  .room-name-chip{font-size:12.5px;padding:7px 9px}
+}
+
+/* La mascota no tapa los objetos: su contenedor (bocadillo, nombre y
+   hueco transparente) deja pasar el toque al fondo y a lo colocado
+   detrás; solo la propia mascota es tocable. Sin esto, tocar la
+   lámpara o el banquito caía en el contenedor y no seleccionaba. */
+.room-pet{pointer-events:none}
+.room-pet .pet-touch{pointer-events:auto}
+.room .poops{pointer-events:none}
+/* El chip de comprar nunca se corta: el precio se lee entero y los
+   nombres de habitación son los que se acortan si falta sitio. */
+.room-chip.room-buy,.room-chip.room-rename{flex:0 0 auto;max-width:none}
+/* Modal de habitación compacto: título y cerrar en una fila y todo
+   el contenido a la vista en 320×640 sin tener que desplazar. */
+.room-modal .spread{flex-wrap:nowrap}
+.room-modal .spread h2{min-width:0;overflow-wrap:anywhere}
+.room-modal p{margin:8px 0}
+.room-modal h3{margin:10px 0 6px}
+.room-modal .room-name-chip{min-height:36px;padding:6px 10px}
+.room-modal label{margin:10px 0 0}
+.room-modal{max-height:calc(100dvh - 24px)}
+.room-modal h2{font-size:20px}
+.room-modal .room-missing,.room-modal .room-error{padding:8px 10px;margin:8px 0}
+.room-modal{padding:14px}
+.room-modal .room-name-chip{min-height:34px;padding:5px 9px}
+.room-modal input[type=text]{padding:8px 10px}
+.room-modal .sheet-actions{margin-top:10px}

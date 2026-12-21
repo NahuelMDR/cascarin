@@ -16,17 +16,20 @@ El nombre del archivo es **exactamente el `id` de la pieza en
 - Accesorios de la mascota: `assets/accesorios/<id>.png`
   (por ejemplo `assets/accesorios/lazo.png`).
 
-Piezas con arte PNG hoy (26):
+Piezas con arte PNG hoy (27):
 
 - Muebles: `mueble-banquito`, `mueble-sillon`, `mueble-estanteria`,
   `mueble-escritorio`.
 - Luces: `luz-velita`, `luz-lampara-papel`, `luz-guirnalda`,
-  `luz-farolito-luna`.
+  `luz-farolito-luna`, `lampara-pie` (lámpara de pie normal, con
+  pantalla cálida, mástil de madera, base redonda y cordón).
 - Plantas: `planta-brote`, `planta-helecho`, `planta-flores`,
   `planta-olivo`.
 - Cuadros: `cuadro-hoja`, `cuadro-sol`, `cuadro-rio`, `cuadro-cometa`.
 - Alfombras: `alfombra-lana`, `alfombra-olas`, `alfombra-flores`,
-  `alfombra-arcoiris`.
+  `alfombra-arcoiris`. Sus bases son colores sólidos con contraste
+  suficiente sobre suelo claro y oscuro (nada de bases crema o casi
+  blancas que parezcan transparentes).
 - Accesorios: `lazo`, `gorra`, `gafas`, `bufanda`, `corona`, `flor`.
 
 ## Cómo se regenera el arte
@@ -34,7 +37,7 @@ Piezas con arte PNG hoy (26):
 Requiere Python 3 con Pillow (`PIL`). Desde la raíz del repo:
 
 ```sh
-python3 tools/generate-assets.py            # regenera los 26 PNG
+python3 tools/generate-assets.py            # regenera los 27 PNG
 python3 tools/generate-assets.py --verify   # regenera y comprueba
 python3 tools/generate-assets.py --verify \
     --contact-sheet /ruta/hoja-contacto.png # y hoja de contacto
@@ -42,9 +45,9 @@ python3 tools/generate-assets.py --verify \
 
 El script dibuja cada pieza a 4× y la reduce a 384×384 para que los
 bordes queden suaves (nada de pixelado). La verificación comprueba que
-existen los 26 archivos, que miden 384×384, que tienen canal alfa con
+existen los 27 archivos, que miden 384×384, que tienen canal alfa con
 las esquinas transparentes y que el peso total no pasa de 1,5 MB
-(hoy ronda 1,0 MB). La hoja de contacto muestra cada pieza sobre fondo
+(hoy ronda 1,01 MB). La hoja de contacto muestra cada pieza sobre fondo
 claro y oscuro alterno con su nombre, para revisarla de un vistazo.
 
 ## Sustituir una pieza por un dibujo nuevo

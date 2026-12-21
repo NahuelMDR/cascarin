@@ -128,11 +128,18 @@ check('normalizar partida antigua o rota', () => {
 });
 check('datos B1 coherentes', () => {
   assert.equal(D.HOME_SLOTS.length, 8);
-  assert.ok(D.DECOR.length >= 24 && D.DECOR.length <= 32);
+  assert.equal(D.DECOR.length, 33);
+  assert.equal(D.MAX_ROOMS, 4);
+  assert.deepEqual(D.ROOM_PRICES, [200, 450, 800], 'precios crecientes de habitación');
+  assert.ok(D.ROOM_NAMES.length >= 4 && D.ROOM_NAMES.includes('Salón'));
   for (const slot of D.HOME_SLOTS) {
     const items = D.DECOR.filter(d => d.slot === slot.id);
-    assert.ok(items.length >= 3 && items.length <= 4, slot.id);
-    assert.equal(items.filter(d => d.price === 0).length, 1, 'una inicial gratuita en ' + slot.id);
+    assert.ok(items.length >= 4 && items.length <= 5, slot.id);
+    assert.equal(items.filter(d => d.initial).length, 1, 'una pieza inicial en ' + slot.id);
+    // Todas las iniciales son gratuitas salvo la lámpara de pie, con
+    // precio normal para poder comprar otra para otra habitación.
+    assert.equal(items.filter(d => d.price === 0).length, slot.id === 'luz' ? 0 : 1,
+      'inicial gratuita salvo la luz: ' + slot.id);
     for (const d of items) {
       assert.ok(d.sell < d.price || (d.price === 0 && d.sell === 0), 'vender nunca da beneficio: ' + d.id);
       if (['pared', 'suelo', 'ventana'].includes(slot.id)) {
@@ -144,7 +151,16 @@ check('datos B1 coherentes', () => {
       }
     }
   }
-  assert.equal(D.DECOR.filter(d => d.img).length, 20, '20 piezas libres con PNG');
+  assert.equal(D.DECOR.filter(d => d.img).length, 21, '21 piezas libres con PNG');
+  const lampara = L.decorItem('lampara-pie');
+  assert.equal(lampara.name, 'Lámpara de pie');
+  assert.equal(lampara.slot, 'luz'); assert.equal(lampara.initial, true);
+  assert.equal(lampara.img, 'assets/decor/lampara-pie.png');
+  assert.ok(lampara.price > 0 && lampara.sell < lampara.price);
+  assert.equal(L.decorItem('luz-velita').price, 20, 'la velita sigue comprable');
+  assert.equal(L.decorItem('alfombra-olas').initial, true, 'alfombra inicial visible');
+  assert.equal(L.decorItem('alfombra-olas').price, 0);
+  assert.equal(L.decorItem('alfombra-lana').price, 30, 'la de lana pasa a comprable');
   for (const a of D.ACCESSORIES)
     assert.equal(a.img, 'assets/accesorios/' + a.id + '.png', 'PNG de accesorio: ' + a.id);
   assert.equal(D.THEMES.length, 3);
@@ -317,8 +333,8 @@ check('ambientes: guardar, cargar sin duplicar ni perder y faltantes', () => {
   const s = L.createState('Pipo', 'rosa', T0); hatchFully(s, T0);
   s.coins = 999; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
   assert.equal(L.loadAmbient(s, 1, T0).ok, false, 'cargar un ambiente vacío falla amable');
-  L.buy(s, 'decor', 'alfombra-olas', T0);
-  const puesta = L.placeDecor(s, 'alfombra-olas', T0).placed;
+  L.buy(s, 'decor', 'alfombra-lana', T0);
+  const puesta = L.placeDecor(s, 'alfombra-lana', T0).placed;
   L.movePlaced(s, puesta.uid, 30, 80, T0);
   assert.equal(L.saveAmbient(s, 2, T0).ok, true);
   assert.equal(s.home.activeAmbient, 2);
@@ -329,7 +345,7 @@ check('ambientes: guardar, cargar sin duplicar ni perder y faltantes', () => {
   const totals = Object.fromEntries(D.DECOR.map(d => [d.id, L.ownedCount(s, d.id)]));
   const loaded = L.loadAmbient(s, 2, T0);
   assert.equal(loaded.ok, true); assert.equal(loaded.missing.length, 0);
-  const recuperada = s.home.placed.find(o => o.decorId === 'alfombra-olas');
+  const recuperada = s.home.placed.find(o => o.decorId === 'alfombra-lana');
   assert.ok(recuperada && recuperada.x === 30 && recuperada.y === 80,
     'cargar recupera posición y objeto');
   for (const d of D.DECOR)
@@ -337,13 +353,13 @@ check('ambientes: guardar, cargar sin duplicar ni perder y faltantes', () => {
   assert.equal(s.home.activeAmbient, 2);
   // Si falta una pieza del ambiente, coloca lo que puede y avisa.
   L.removePlaced(s, recuperada.uid, T0);
-  assert.equal(L.sell(s, 'decor', 'alfombra-olas', T0).ok, true);
+  assert.equal(L.sell(s, 'decor', 'alfombra-lana', T0).ok, true);
   const parcial = L.loadAmbient(s, 2, T0);
   assert.equal(parcial.ok, true);
-  assert.deepEqual(parcial.missing, ['alfombra-olas']);
-  assert.ok(parcial.msgs.join(' ').includes('Alfombra de olas'), 'avisa de lo que falta');
+  assert.deepEqual(parcial.missing, ['alfombra-lana']);
+  assert.ok(parcial.msgs.join(' ').includes('Alfombra de lana'), 'avisa de lo que falta');
   assert.equal(s.home.placed.length, 5, 'coloca el resto del ambiente');
-  assert.equal(L.ownedCount(s, 'alfombra-olas'), 0, 'no inventa la pieza que falta');
+  assert.equal(L.ownedCount(s, 'alfombra-lana'), 0, 'no inventa la pieza que falta');
   assert.equal(L.saveAmbient(s, 3, T0).ok, false);
 });
 check('carcasa: comprar patrón y pegatina, aplicar y ocultar', () => {
@@ -489,11 +505,20 @@ check('migración B1 y B1.1: partida antigua, huecos e ids inválidos', () => {
     const clamped = L.clampPlaced(o.x, o.y, o.size);
     assert.deepEqual({ x: o.x, y: o.y }, clamped, 'posición preset dentro: ' + o.decorId);
   }
-  for (const id of ['mueble-banquito', 'luz-velita', 'planta-flores', 'cuadro-sol', 'alfombra-lana'])
+  for (const id of ['mueble-banquito', 'planta-flores', 'cuadro-sol', 'alfombra-lana'])
     assert.equal(L.inventoryCount(b1, id), 1, 'poseída sin poner al inventario: ' + id);
+  assert.equal(L.inventoryCount(b1, 'luz-velita'), 0,
+    'la velita inicial guardada pasa a lámpara de pie');
+  assert.equal(L.inventoryCount(b1, 'lampara-pie'), 1);
+  assert.equal(L.ownedCount(b1, 'alfombra-olas'), 1, 'su alfombra puesta se conserva');
   for (const id of ['pared-crema', 'pared-menta', 'suelo-madera', 'suelo-terracota', 'ventana-sol'])
     assert.equal(L.inventoryCount(b1, id), 1, 'fondo poseído en inventario: ' + id);
   assert.equal(b1.home.ambients[0].placed.length, 5, 'ambiente B1 convertido');
+  assert.ok(b1.home.ambients[0].placed.some(o => o.decorId === 'lampara-pie'),
+    'el ambiente que pedía velita pasa a pedir la lámpara');
+  assert.equal(b1.home.rooms.length, 1, 'la casa antigua es la primera habitación');
+  assert.equal(b1.home.rooms[0].name, 'Salón');
+  assert.equal(b1.home.activeRoomId, 'habitacion-1');
   assert.equal(b1.home.activeAmbient, 0);
   // Ids inválidos y datos sucios en formato nuevo.
   const dirty = L.normalize({ schema: 1, pet: { name: 'Raro', color: 'sol', hatched: true },
@@ -880,7 +905,8 @@ check('invariante de objetos: estrés aleatorio sin duplicar ni perder', () => {
 
 check('tutorial de la habitación: regalo único, migración y no reaparece', () => {
   const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
-  assert.deepEqual(s.tutorials, { casa: false, casaGift: false });
+  assert.deepEqual(s.tutorials, { inicio: false, jugar: false, tienda: false,
+    huerto: false, casa: false, ficha: false, visitas: false, casaGift: false });
   // Sin objeto libre en el inventario: una pieza sencilla de práctica.
   const first = L.startCasaTutorial(s);
   assert.equal(first.gifted, true);
@@ -895,7 +921,8 @@ check('tutorial de la habitación: regalo único, migración y no reaparece', ()
   // Terminar o saltar marca la guía como vista y se conserva al recargar.
   L.finishTutorial(s, 'casa');
   const reloaded = L.normalize(JSON.parse(JSON.stringify(s)), T0);
-  assert.deepEqual(reloaded.tutorials, { casa: true, casaGift: true });
+  assert.deepEqual(reloaded.tutorials, { inicio: false, jugar: false, tienda: false,
+    huerto: false, casa: true, ficha: false, visitas: false, casaGift: true });
   // Si ya hay un objeto libre en el inventario no hay regalo, pero la
   // marca queda puesta para que no aparezca después por sorpresa.
   const rich = L.createState('Rica', 'sol', T0); hatchFully(rich, T0);
@@ -908,12 +935,366 @@ check('tutorial de la habitación: regalo único, migración y no reaparece', ()
   // Partida anterior sin campo: se le ofrece la guía y nada se pierde.
   const old = L.normalize({ schema: 1, pet: { name: 'Viejo', color: 'sol', hatched: true },
     coins: 77 }, T0);
-  assert.deepEqual(old.tutorials, { casa: false, casaGift: false });
+  assert.deepEqual(old.tutorials, { inicio: false, jugar: false, tienda: false,
+    huerto: false, casa: false, ficha: false, visitas: false, casaGift: false });
   assert.equal(old.coins, 77);
   // Valores raros se sanean a booleanos.
   const weird = L.normalize({ schema: 1, pet: { name: 'Raro', color: 'sol', hatched: true },
     tutorials: { casa: 'sí', casaGift: 1 } }, T0);
-  assert.deepEqual(weird.tutorials, { casa: true, casaGift: true });
+  assert.deepEqual(weird.tutorials, { inicio: false, jugar: false, tienda: false,
+    huerto: false, casa: true, ficha: false, visitas: false, casaGift: true });
+});
+
+
+check('habitaciones: comprar, precio, sin monedas, máximo y renombrar', () => {
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  assert.equal(s.home.rooms.length, 1);
+  assert.equal(L.activeRoom(s).name, 'Salón');
+  assert.equal(L.roomPrice(s), 200, 'la segunda cuesta 200');
+  // Sin monedas: dice cuánto falta y no toca nada.
+  s.coins = 150;
+  const pobre = L.buyRoom(s, 'Dormitorio', T0);
+  assert.equal(pobre.ok, false); assert.equal(pobre.code, 'coins');
+  assert.equal(pobre.price, 200); assert.equal(pobre.missing, 50);
+  assert.ok(pobre.msgs[0].includes('te faltan 50'), pobre.msgs[0]);
+  assert.equal(s.coins, 150); assert.equal(s.home.rooms.length, 1);
+  // Nombre inválido: enlaces y longitud.
+  s.coins = 5000;
+  assert.equal(L.buyRoom(s, 'visita www.ejemplo.com', T0).code, 'name');
+  assert.equal(L.buyRoom(s, 'x'.repeat(25), T0).code, 'name');
+  assert.equal(s.home.rooms.length, 1, 'sin cobrar si el nombre no vale');
+  assert.equal(s.coins, 5000);
+  // Comprar con nombre de la lista: queda activa, fondo inicial, vacía.
+  const segunda = L.buyRoom(s, 'Dormitorio', T0);
+  assert.equal(segunda.ok, true); assert.equal(segunda.price, 200);
+  assert.equal(s.coins, 4800);
+  assert.equal(s.home.rooms.length, 2);
+  assert.equal(s.home.activeRoomId, segunda.room.id, 'la nueva queda activa');
+  assert.deepEqual(segunda.room.slots,
+    { pared: 'pared-crema', suelo: 'suelo-madera', ventana: 'ventana-sol' });
+  assert.deepEqual(segunda.room.placed, [], 'nace vacía: se decora del inventario');
+  assert.deepEqual(segunda.room.ambients, [null, null, null]);
+  assert.equal(L.roomPrice(s), 450, 'la tercera cuesta 450');
+  // Inventario compartido: poner en la segunda no toca la primera.
+  L.buy(s, 'decor', 'planta-flores', T0);
+  assert.equal(L.placeDecor(s, 'planta-flores', T0).ok, true);
+  assert.equal(L.roomPlacedCount(s, segunda.room.id, 'planta-flores'), 1);
+  assert.equal(L.roomPlacedCount(s, 'habitacion-1', 'planta-flores'), 0);
+  assert.equal(L.placedCount(s, 'planta-flores'), 1, 'colocadas en todas');
+  assert.equal(L.setActiveRoom(s, 'habitacion-1').ok, true);
+  assert.equal(s.home.placed.length, 5, 'el espejo sigue a la activa');
+  assert.equal(L.setActiveRoom(s, 'no-existe').ok, false);
+  assert.equal(L.activeRoom(s).id, 'habitacion-1', 'error no cambia la activa');
+  // Renombrar con validación.
+  assert.equal(L.renameRoom(s, segunda.room.id, 'Rincón de lectura').ok, true);
+  assert.equal(L.roomById(s, segunda.room.id).name, 'Rincón de lectura');
+  assert.equal(L.renameRoom(s, segunda.room.id, 'algo.com').ok, false);
+  assert.equal(L.renameRoom(s, segunda.room.id, 'x').ok, false, 'demasiado corto');
+  assert.equal(L.renameRoom(s, 'no-existe', 'Terraza').ok, false);
+  assert.equal(L.roomById(s, segunda.room.id).name, 'Rincón de lectura',
+    'renombrar mal no cambia el nombre');
+  // Sin nombre: el primero libre de la lista.
+  const tercera = L.buyRoom(s, null, T0);
+  assert.equal(tercera.ok, true); assert.equal(tercera.price, 450);
+  assert.equal(tercera.room.name, 'Dormitorio', 'libre tras renombrar la segunda');
+  const cuarta = L.buyRoom(s, 'Terraza', T0);
+  assert.equal(cuarta.ok, true); assert.equal(cuarta.price, 800);
+  assert.equal(s.home.rooms.length, 4);
+  assert.equal(L.roomPrice(s), null, 'sin precio: máximo alcanzado');
+  const coins = s.coins;
+  const quinta = L.buyRoom(s, 'Desván', T0);
+  assert.equal(quinta.ok, false); assert.equal(quinta.code, 'max');
+  assert.ok(quinta.msgs[0].includes('máximo'));
+  assert.equal(s.coins, coins); assert.equal(s.home.rooms.length, 4);
+  assert.equal(new Set(s.home.rooms.map(r => r.id)).size, 4, 'ids únicos');
+  // Recargar conserva habitaciones, nombres y activa.
+  const reloaded = L.normalize(JSON.parse(JSON.stringify(s)), T0);
+  assert.deepEqual(reloaded.home.rooms.map(r => r.name),
+    ['Salón', 'Rincón de lectura', 'Dormitorio', 'Terraza']);
+  assert.equal(reloaded.home.activeRoomId, cuarta.room.id);
+  assert.equal(L.ownedCount(reloaded, 'planta-flores'), 1);
+});
+
+check('migración a habitaciones: la única pasa a primera sin perder nada', () => {
+  const old = L.normalize({ schema: 1, coins: 321,
+    pet: { name: 'Viejo', color: 'sol', hatched: true },
+    home: { slots: { pared: 'pared-menta', suelo: 'suelo-madera', ventana: 'ventana-sol' },
+      inventory: { 'pared-crema': 1, 'pared-menta': 1, 'suelo-madera': 1,
+        'ventana-sol': 1, 'planta-flores': 2 },
+      placed: [{ uid: 'obj-7', decorId: 'mueble-sillon', x: 80, y: 76, z: 1, flip: true, size: 'grande' },
+        { uid: 'obj-8', decorId: 'alfombra-lana', x: 50, y: 83, z: 2, flip: false, size: 'grande' }],
+      ambients: [{ name: 'Ambiente 1',
+        slots: { pared: 'pared-crema', suelo: 'suelo-madera', ventana: 'ventana-sol' },
+        placed: [{ uid: 'obj-1', decorId: 'cuadro-sol', x: 84, y: 24, z: 1, flip: false, size: 'mediano' }] },
+        null, null],
+      activeAmbient: 0, nextUid: 9 } }, T0);
+  assert.equal(old.coins, 321);
+  assert.equal(old.home.rooms.length, 1);
+  assert.equal(old.home.rooms[0].id, 'habitacion-1');
+  assert.equal(old.home.rooms[0].name, 'Salón');
+  assert.equal(old.home.rooms[0].slots.pared, 'pared-menta', 'fondo conservado');
+  assert.deepEqual(old.home.rooms[0].placed.map(o => o.decorId),
+    ['mueble-sillon', 'alfombra-lana'], 'colocadas conservadas');
+  assert.equal(old.home.rooms[0].placed[0].flip, true);
+  assert.equal(L.inventoryCount(old, 'planta-flores'), 2, 'inventario conservado');
+  assert.equal(old.home.rooms[0].ambients[0].placed[0].decorId, 'cuadro-sol',
+    'ambiente conservado en su habitación');
+  assert.equal(old.home.rooms[0].activeAmbient, 0);
+  assert.ok(old.home.nextUid > 8, 'nextUid por encima de los existentes');
+  // Idempotente: normalizar otra vez no cambia totales.
+  const totals = Object.fromEntries(D.DECOR.map(d => [d.id, L.ownedCount(old, d.id)]));
+  const again = L.normalize(JSON.parse(JSON.stringify(old)), T0);
+  for (const d of D.DECOR)
+    assert.equal(L.ownedCount(again, d.id), totals[d.id], 'sin duplicar: ' + d.id);
+  assert.equal(again.home.rooms.length, 1);
+  // Más de 4 habitaciones guardadas: los objetos de las de más van al
+  // inventario, no se pierden; nombres sucios y activa inválida se sanean.
+  const room = (id, name, decorId) => ({ id, name,
+    slots: { pared: 'pared-crema', suelo: 'suelo-madera', ventana: 'ventana-sol' },
+    placed: [{ uid: 'obj-' + id, decorId, x: 50, y: 60, z: 1, flip: false, size: 'mediano' }],
+    ambients: [null, null, null], activeAmbient: null });
+  const many = L.normalize({ schema: 1, pet: { name: 'Grande', color: 'sol', hatched: true },
+    home: { inventory: { 'pared-crema': 1, 'suelo-madera': 1, 'ventana-sol': 1 },
+      rooms: [room('habitacion-1', 'Salón', 'planta-brote'),
+        room('habitacion-2', 'www.ejemplo.com', 'planta-helecho'),
+        room('habitacion-3', 'Terraza', 'planta-flores'),
+        room('habitacion-4', 'Estudio', 'planta-olivo'),
+        room('habitacion-5', 'Desván', 'cuadro-cometa')],
+      activeRoomId: 'no-existe', lampMigrated: true } }, T0);
+  assert.equal(many.home.rooms.length, 4, 'máximo 4 habitaciones');
+  assert.equal(L.inventoryCount(many, 'cuadro-cometa'), 1,
+    'lo puesto en la quinta vuelve al inventario');
+  assert.equal(many.home.rooms[1].name, 'Dormitorio', 'nombre con enlace saneado');
+  assert.equal(many.home.activeRoomId, 'habitacion-1', 'activa inválida a la primera');
+});
+
+check('ambientes y temas por habitación sin quitar objetos a otra', () => {
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  s.coins = 5000; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  const segunda = L.buyRoom(s, 'Dormitorio', T0).room;
+  // Ambiente guardado en la segunda no existe en la primera.
+  L.buy(s, 'decor', 'planta-flores', T0);
+  L.placeDecor(s, 'planta-flores', T0);
+  assert.equal(L.saveAmbient(s, 0, T0).ok, true);
+  L.setActiveRoom(s, 'habitacion-1');
+  assert.equal(L.loadAmbient(s, 0, T0).ok, false,
+    'el ambiente es de su habitación, no global');
+  // Cargar el ambiente en su habitación con la pieza puesta en la otra:
+  // avisa de que falta y no se la quita a la otra habitación.
+  L.setActiveRoom(s, segunda.id);
+  const puesta = s.home.placed.find(o => o.decorId === 'planta-flores');
+  L.removePlaced(s, puesta.uid, T0);
+  L.setActiveRoom(s, 'habitacion-1');
+  L.placeDecor(s, 'planta-flores', T0); // ahora está en el Salón
+  L.setActiveRoom(s, segunda.id);
+  const loaded = L.loadAmbient(s, 0, T0);
+  assert.equal(loaded.ok, true);
+  assert.deepEqual(loaded.missing, ['planta-flores']);
+  assert.equal(L.roomPlacedCount(s, 'habitacion-1', 'planta-flores'), 1,
+    'la otra habitación conserva su objeto');
+  assert.equal(L.ownedCount(s, 'planta-flores'), 1, 'sin duplicar ni perder');
+  // Tema: una pieza puesta en otra habitación cuenta como faltante
+  // para esta, y el lote compra otra copia sin tocar la otra.
+  L.setActiveRoom(s, 'habitacion-1');
+  assert.ok(!L.themeMissing(s, 'rincon-sereno').includes('cuadro-hoja'),
+    'puesta en la activa: no falta');
+  L.setActiveRoom(s, segunda.id);
+  assert.ok(L.themeMissing(s, 'rincon-sereno').includes('cuadro-hoja'),
+    'puesta en otra habitación: falta para esta');
+});
+
+check('tutoriales por pestaña: terminar, migración y casaGift intacto', () => {
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  assert.deepEqual(L.TUTORIAL_IDS,
+    ['inicio', 'jugar', 'tienda', 'huerto', 'casa', 'ficha', 'visitas']);
+  for (const id of L.TUTORIAL_IDS) {
+    assert.equal(s.tutorials[id], false, id + ' sin ver al empezar');
+    assert.equal(L.finishTutorial(s, id).ok, true);
+    assert.equal(s.tutorials[id], true, id + ' marcada como vista');
+  }
+  assert.equal(s.tutorials.casaGift, false, 'terminar guías no toca casaGift');
+  assert.equal(L.finishTutorial(s, 'inventada').ok, false);
+  const reloaded = L.normalize(JSON.parse(JSON.stringify(s)), T0);
+  for (const id of L.TUTORIAL_IDS) assert.equal(reloaded.tutorials[id], true);
+  // Partida anterior solo con casa/casaGift: lo visto se conserva y el
+  // resto de pestañas se ofrece por primera vez.
+  const old = L.normalize({ schema: 1, pet: { name: 'Viejo', color: 'sol', hatched: true },
+    tutorials: { casa: true, casaGift: true } }, T0);
+  assert.equal(old.tutorials.casa, true);
+  assert.equal(old.tutorials.casaGift, true);
+  for (const id of ['inicio', 'jugar', 'tienda', 'huerto', 'ficha', 'visitas'])
+    assert.equal(old.tutorials[id], false, id + ' por ofrecer');
+  assert.equal(L.startCasaTutorial(old).gifted, false,
+    'casaGift conservado: sin regalo duplicado');
+});
+
+check('alfombra y lámpara por defecto, y migración de la velita', () => {
+  const s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  const placedIds = s.home.placed.map(o => o.decorId);
+  assert.ok(placedIds.includes('alfombra-olas'),
+    'la alfombra inicial es la de olas, visible sobre el suelo claro');
+  assert.ok(placedIds.includes('lampara-pie'), 'la luz inicial es la lámpara de pie');
+  assert.ok(!placedIds.includes('luz-velita') && !placedIds.includes('alfombra-lana'));
+  const lampara = s.home.placed.find(o => o.decorId === 'lampara-pie');
+  assert.ok(lampara.y > 50, 'la lámpara de pie va en el suelo, no colgando');
+  // La velita se compra como una luz más y va al inventario.
+  s.coins = 500; s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  assert.equal(L.buy(s, 'decor', 'luz-velita', T0).ok, true);
+  assert.equal(L.inventoryCount(s, 'luz-velita'), 1);
+  // Velita puesta en partida anterior: pasa a lámpara en el mismo sitio.
+  const puesta = L.normalize({ schema: 1, pet: { name: 'Viejo', color: 'sol', hatched: true },
+    home: { slots: { pared: 'pared-crema', suelo: 'suelo-madera', ventana: 'ventana-sol' },
+      inventory: { 'pared-crema': 1, 'suelo-madera': 1, 'ventana-sol': 1 },
+      placed: [{ uid: 'obj-3', decorId: 'luz-velita', x: 88, y: 50, z: 1, flip: false, size: 'pequeno' },
+        { uid: 'obj-1', decorId: 'alfombra-lana', x: 50, y: 83, z: 2, flip: false, size: 'grande' }],
+      ambients: [null, null, null], activeAmbient: null } }, T0);
+  const convertida = puesta.home.placed.find(o => o.uid === 'obj-3');
+  assert.equal(convertida.decorId, 'lampara-pie', 'velita inicial convertida');
+  assert.equal(convertida.x, 88); assert.equal(convertida.y, 50);
+  assert.equal(L.ownedCount(puesta, 'luz-velita'), 0);
+  assert.equal(L.ownedCount(puesta, 'lampara-pie'), 1, 'una sola lámpara');
+  assert.equal(L.ownedCount(puesta, 'alfombra-lana'), 1, 'su alfombra se queda');
+  assert.equal(L.inventoryCount(puesta, 'alfombra-olas'), 1,
+    'recibe la alfombra inicial nueva en el inventario');
+  // Velita guardada en el inventario: se intercambia por la lámpara.
+  const guardada = L.normalize({ schema: 1, pet: { name: 'Viejo', color: 'sol', hatched: true },
+    home: { slots: { pared: 'pared-crema', suelo: 'suelo-madera', ventana: 'ventana-sol' },
+      inventory: { 'pared-crema': 1, 'suelo-madera': 1, 'ventana-sol': 1, 'luz-velita': 1 },
+      placed: [], ambients: [null, null, null], activeAmbient: null } }, T0);
+  assert.equal(L.inventoryCount(guardada, 'luz-velita'), 0);
+  assert.equal(L.inventoryCount(guardada, 'lampara-pie'), 1);
+  // Más de una velita: solo se convierte la inicial, las de más se quedan.
+  const varias = L.normalize({ schema: 1, pet: { name: 'Viejo', color: 'sol', hatched: true },
+    home: { slots: { pared: 'pared-crema', suelo: 'suelo-madera', ventana: 'ventana-sol' },
+      inventory: { 'pared-crema': 1, 'suelo-madera': 1, 'ventana-sol': 1, 'luz-velita': 2 },
+      placed: [], ambients: [null, null, null], activeAmbient: null } }, T0);
+  assert.equal(L.inventoryCount(varias, 'luz-velita'), 1, 'la extra se queda');
+  assert.equal(L.inventoryCount(varias, 'lampara-pie'), 1);
+  // Tras la migración, una velita comprada ya no se toca al recargar.
+  varias.coins = 500;
+  varias.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 3600e3 };
+  assert.equal(L.buy(varias, 'decor', 'luz-velita', T0).ok, true);
+  const recargada = L.normalize(JSON.parse(JSON.stringify(varias)), T0);
+  assert.equal(L.inventoryCount(recargada, 'luz-velita'), 2, 'comprada intacta');
+  assert.equal(L.inventoryCount(recargada, 'lampara-pie'), 1);
+  // Vender la lámpara inicial no la hace reaparecer (sin farmeo) y se
+  // puede comprar otra como pieza normal.
+  const lamp = s.home.placed.find(o => o.decorId === 'lampara-pie');
+  L.removePlaced(s, lamp.uid, T0);
+  assert.equal(L.sell(s, 'decor', 'lampara-pie', T0).ok, true);
+  assert.equal(L.ownedCount(s, 'lampara-pie'), 0);
+  const sinLampara = L.normalize(JSON.parse(JSON.stringify(s)), T0);
+  assert.equal(L.ownedCount(sinLampara, 'lampara-pie'), 0,
+    'la inicial vendida no reaparece al recargar');
+  assert.equal(L.buy(sinLampara, 'decor', 'lampara-pie', T0).ok, true,
+    'comprar otra lámpara de pie es normal');
+  assert.equal(L.inventoryCount(sinLampara, 'lampara-pie'), 1);
+});
+
+check('invariante entre habitaciones: estrés sin duplicar ni perder', () => {
+  let seed = 987654321;
+  const rnd = () => { seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+    return seed / 0x7fffffff; };
+  const pick = arr => arr[Math.floor(rnd() * arr.length)];
+  let s = L.createState('Pipo', 'menta', T0); hatchFully(s, T0);
+  s.coins = 100000;
+  s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: T0 + 365 * 24 * 3600e3 };
+  const expected = Object.fromEntries(D.DECOR.map(d => [d.id, L.ownedCount(s, d.id)]));
+  const frase = D.GIFT_PHRASES[0].id;
+  let now = T0, giftSeq = 0;
+  const checkInvariant = paso => {
+    for (const d of D.DECOR)
+      assert.equal(L.ownedCount(s, d.id), expected[d.id],
+        'paso ' + paso + ': total de ' + d.id);
+    assert.ok(s.home.rooms.length >= 1 && s.home.rooms.length <= L.MAX_ROOMS);
+    assert.ok(L.activeRoom(s), 'siempre hay habitación activa');
+    const uids = s.home.rooms.flatMap(r => r.placed.map(o => o.uid));
+    assert.equal(new Set(uids).size, uids.length, 'uids únicos entre habitaciones');
+    for (const room of s.home.rooms) {
+      assert.ok(room.placed.length <= L.MAX_PLACED, 'tope por habitación');
+      assert.deepEqual(room.placed.map(o => o.z).sort((a, b) => a - b),
+        room.placed.map((_, i) => i + 1), 'z sin huecos en ' + room.name);
+      for (const o of room.placed) {
+        const slot = L.decorItem(o.decorId).slot;
+        assert.deepEqual({ x: o.x, y: o.y }, L.clampPlaced(o.x, o.y, o.size, slot),
+          'dentro de la habitación: ' + o.decorId);
+      }
+      for (const slot of L.BACKGROUND_SLOTS)
+        assert.ok(L.inventoryCount(s, room.slots[slot]) >= 1,
+          'el fondo puesto se posee: ' + room.name + '/' + slot);
+      assert.equal(room.ambients.length, 3, 'ambientes por habitación');
+    }
+    for (const qty of Object.values(s.home.inventory))
+      assert.ok(Number.isInteger(qty) && qty > 0, 'cantidades sanas');
+    assert.ok(s.coins >= 0, 'monedas nunca en negativo');
+  };
+  for (let paso = 0; paso < 500; paso++) {
+    const op = Math.floor(rnd() * 14);
+    if (op === 0) { // comprar habitación (hasta el máximo)
+      L.buyRoom(s, pick(D.ROOM_NAMES), now);
+    } else if (op === 1) { // cambiar de habitación
+      L.setActiveRoom(s, pick(s.home.rooms).id);
+    } else if (op === 2) { // renombrar
+      L.renameRoom(s, pick(s.home.rooms).id, pick(D.ROOM_NAMES));
+    } else if (op === 3) { // comprar decoración
+      const d = pick(D.DECOR.filter(x => x.price > 0));
+      if (L.buy(s, 'decor', d.id, now).ok) expected[d.id]++;
+    } else if (op === 4) { // poner en la activa
+      const ids = Object.keys(s.home.inventory)
+        .filter(id => L.FREE_SLOTS.includes(L.decorItem(id).slot));
+      if (ids.length) L.placeDecor(s, pick(ids), now);
+    } else if (op === 5 && s.home.placed.length) { // retirar de la activa
+      L.removePlaced(s, pick(s.home.placed).uid, now);
+    } else if (op === 6 && s.home.placed.length) { // mover/espejo/tamaño/z
+      const o = pick(s.home.placed);
+      L.movePlaced(s, o.uid, rnd() * 160 - 30, rnd() * 160 - 30, now);
+      if (rnd() < 0.5) L.flipPlaced(s, o.uid);
+      L.resizePlaced(s, o.uid, pick(['pequeno', 'mediano', 'grande']));
+      if (rnd() < 0.5) L.bringToFront(s, o.uid); else L.sendToBack(s, o.uid);
+    } else if (op === 7) { // fondo de la activa
+      const d = pick(D.DECOR.filter(x => L.BACKGROUND_SLOTS.includes(x.slot)));
+      L.applyDecor(s, d.slot, d.id, now);
+    } else if (op === 8) { // tema en la activa
+      const theme = pick(D.THEMES);
+      const missing = L.themeMissing(s, theme.id);
+      if (L.buyTheme(s, theme.id, now).ok)
+        for (const id of missing) expected[id]++;
+      L.placeTheme(s, theme.id, now, { confirmReplace: true });
+    } else if (op === 9) { // ambientes de la activa
+      const idx = Math.floor(rnd() * 3);
+      if (rnd() < 0.5) L.saveAmbient(s, idx, now); else L.loadAmbient(s, idx, now);
+    } else if (op === 10) { // vender desde el inventario
+      const ids = Object.keys(s.home.inventory)
+        .filter(id => L.decorItem(id).price > 0);
+      if (ids.length) {
+        const id = pick(ids);
+        if (L.sell(s, 'decor', id, now).ok) expected[id]--;
+      }
+    } else if (op === 11) { // regalar desde el inventario (día nuevo)
+      now += 24 * 3600e3;
+      const ids = Object.keys(s.home.inventory)
+        .filter(id => L.decorItem(id).price > 0);
+      if (ids.length) {
+        const id = pick(ids);
+        const r = L.sendRealGift(s, { targetId: 'amigo-' + paso, kind: 'decor',
+          itemId: id, phraseId: frase }, now);
+        if (r.ok) expected[id]--;
+      }
+    } else if (op === 12) { // recibir y aceptar
+      const d = pick(D.DECOR);
+      const id = 'estres-hab-' + (++giftSeq);
+      L.receiveRealGift(s, { id, fromName: 'Luna', kind: 'decor',
+        itemId: d.id, phraseId: frase }, now);
+      if (L.acceptGift(s, id, now).ok) expected[d.id]++;
+    } else { // recargar: normalizar no pierde ni duplica
+      s = L.normalize(JSON.parse(JSON.stringify(s)), now);
+      s.wish = { tag: null, text: '', expiresAt: 0, cooldownUntil: now + 365 * 24 * 3600e3 };
+    }
+    checkInvariant(paso);
+  }
+  assert.equal(s.home.rooms.length, L.MAX_ROOMS,
+    'el estrés llega a comprar las 4 habitaciones');
 });
 
 console.log('\n' + passed + ' pruebas superadas.');

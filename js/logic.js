@@ -22,12 +22,22 @@
     diary(s,text,now,kind);return true;
   }
   // --- B1/B1.1: rincón-casa, carcasa y social ---
-  // Modelo B1.1: el fondo (pared/suelo/ventana) sigue por huecos en
-  // home.slots; el resto es colocación libre. home.inventory guarda las
-  // unidades sin colocar (también las de fondo poseídas: el hueco solo
-  // elige cuál se ve) y home.placed las instancias puestas en la
-  // habitación. Invariante: inventario + colocadas = total poseído de
-  // cada pieza; solo compra, venta y regalo cambian ese total.
+  // Modelo de habitaciones: home.inventory es compartido (unidades sin
+  // colocar; también las de fondo poseídas: el hueco solo elige cuál se
+  // ve) y home.rooms es la lista de habitaciones (máximo MAX_ROOMS),
+  // cada una {id,name,slots,placed,ambients,activeAmbient}: su fondo
+  // (pared/suelo/ventana por huecos), sus objetos colocados y sus 3
+  // ambientes propios. home.activeRoomId dice cuál se está viendo y
+  // home.slots/placed/ambients/activeAmbient son espejos de solo
+  // compatibilidad de la habitación activa (accesores no enumerables:
+  // no se guardan ni se duplican al serializar; la fuente de verdad es
+  // rooms). Ambientes por habitación, no globales: cargar uno solo
+  // retira/consume objetos de esa habitación y del inventario común,
+  // nunca toca lo puesto en otra, así no se duplica ni se pierde nada
+  // entre habitaciones. Invariante: inventario + colocadas en TODAS
+  // las habitaciones = total poseído de cada pieza (los ambientes son
+  // fotos con ids, no unidades: no cuentan); solo compra, venta y
+  // regalo cambian ese total.
   const decorItem=id=>D.DECOR.find(d=>d.id===id)||null;
   const BACKGROUND_SLOTS=['pared','suelo','ventana'];
   const FREE_SLOTS=['mueble','luz','planta','cuadro','alfombra'];
@@ -41,7 +51,16 @@
   const RUG_SIZES={pequeno:{halfX:15,halfY:8},mediano:{halfX:22,halfY:11},grande:{halfX:29,halfY:14}};
   const PRESET_POS={alfombra:{x:50,y:83,size:'grande'},cuadro:{x:84,y:24,size:'mediano'},
     luz:{x:50,y:15,size:'mediano'},planta:{x:14,y:74,size:'mediano'},mueble:{x:84,y:76,size:'grande'}};
-  const initialDecor=slot=>D.DECOR.find(d=>d.slot===slot&&d.price===0);
+  // La lámpara de pie y la velita van en el suelo, no colgando como la
+  // guirnalda: posición preset propia por pieza.
+  const PRESET_BY_ID={'lampara-pie':{x:88,y:70,size:'mediano'},
+    'luz-velita':{x:88,y:80,size:'pequeno'}};
+  const presetFor=decorId=>PRESET_BY_ID[decorId]||PRESET_POS[decorItem(decorId).slot];
+  const initialDecor=slot=>D.DECOR.find(d=>d.slot===slot&&d.initial)
+    ||D.DECOR.find(d=>d.slot===slot&&d.price===0);
+  const isInitialDecor=id=>{const d=decorItem(id);return !!d&&!!d.initial};
+  const MAX_ROOMS=D.MAX_ROOMS||4;
+  const stripAccents=str=>str.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
   const initialSlots=()=>Object.fromEntries(BACKGROUND_SLOTS.map(slot=>[slot,initialDecor(slot).id]));
   const initialInventory=()=>Object.fromEntries(BACKGROUND_SLOTS.map(slot=>[initialDecor(slot).id,1]));
   const isBackgroundDecor=id=>{const d=decorItem(id);return !!d&&BACKGROUND_SLOTS.includes(d.slot)};
@@ -53,15 +72,40 @@
       y:Math.round(Math.max(m.halfY,Math.min(100-m.halfY,num(y,50)))*10)/10};
   }
   function presetPlaced(decorId,uid,z){
-    const d=decorItem(decorId);const preset=PRESET_POS[d.slot];
+    const d=decorItem(decorId);const preset=presetFor(decorId);
     const pos=clampPlaced(preset.x,preset.y,preset.size,d.slot);
     return{uid,decorId,x:pos.x,y:pos.y,z,flip:false,size:preset.size};
   }
   const initialPlaced=()=>['alfombra','cuadro','luz','planta','mueble']
     .map((slot,i)=>presetPlaced(initialDecor(slot).id,'obj-'+(i+1),i+1));
   const inventoryCount=(s,id)=>(s.home&&s.home.inventory&&s.home.inventory[id])||0;
-  const placedCount=(s,id)=>((s.home&&s.home.placed)||[]).filter(o=>o.decorId===id).length;
+  const roomsOf=s=>(s.home&&Array.isArray(s.home.rooms))?s.home.rooms:[];
+  const activeRoomOf=home=>!home||!Array.isArray(home.rooms)?null
+    :home.rooms.find(r=>r.id===home.activeRoomId)||home.rooms[0]||null;
+  const activeRoom=s=>activeRoomOf(s&&s.home);
+  const roomById=(s,roomId)=>roomsOf(s).find(r=>r.id===roomId)||null;
+  // Colocadas contando todas las habitaciones (invariante global).
+  const placedCount=(s,id)=>roomsOf(s)
+    .reduce((n,r)=>n+(r.placed||[]).filter(o=>o.decorId===id).length,0);
+  const roomPlacedCount=(s,roomId,id)=>{const r=roomById(s,roomId);
+    return r?(r.placed||[]).filter(o=>o.decorId===id).length:0};
   const ownedCount=(s,id)=>inventoryCount(s,id)+placedCount(s,id);
+  // Disponible para decorar la habitación activa sin tocar las demás:
+  // inventario + lo ya puesto en ella (lo de otra habitación no cuenta).
+  const availableCount=(s,id)=>inventoryCount(s,id)
+    +((activeRoom(s)||{}).placed||[]).filter(o=>o.decorId===id).length;
+  // Espejos de compatibilidad de la habitación activa en home (ver el
+  // comentario del modelo): leer/escribir home.placed etc. actúa sobre
+  // la habitación activa. No enumerables: JSON.stringify(home) guarda
+  // solo rooms + inventory, sin duplicar colocadas.
+  function attachHomeMirrors(home){
+    for(const key of['slots','placed','ambients','activeAmbient']){
+      Object.defineProperty(home,key,{enumerable:false,configurable:true,
+        get(){const r=activeRoomOf(home);return r?r[key]:undefined},
+        set(v){const r=activeRoomOf(home);if(r)r[key]=v}});
+    }
+    return home;
+  }
   // Inventario de decoración saneado: ids válidos y cantidades enteras
   // entre 1 y 999 (el mismo tope que acepta el servidor al aceptar un
   // regalo; comprar también se detiene ahí para no perder unidades al
@@ -75,13 +119,15 @@
     }
     return inventory;
   }
-  // Vista de una casa ajena o antigua para pintar: fondo + colocadas +
-  // inventario (para que la foto pública lleve el rincón tal cual).
-  // Acepta el formato B1 (8 huecos, sin placed ni inventory: las piezas
-  // libres de los huecos se pintan en su posición preset) y el B1.1;
-  // nunca inventa piezas.
-  function homeView(home){
-    const src=isObj(home)?home:{};
+  // Vista de una casa ajena o antigua para pintar: habitaciones con su
+  // fondo y colocadas + inventario compartido (para que la foto
+  // pública lleve la casa tal cual). Acepta el formato actual (rooms),
+  // una sola habitación {slots,placed}, el B1 (8 huecos, sin placed ni
+  // inventory: las piezas libres de los huecos se pintan en su
+  // posición preset) y el B1.1; nunca inventa piezas. slots/placed de
+  // primer nivel son los de la habitación activa, por compatibilidad.
+  function roomView(room,idx){
+    const src=isObj(room)?room:{};
     const slotsIn=isObj(src.slots)?src.slots:src;
     const slots=Object.fromEntries(BACKGROUND_SLOTS.map(slot=>{
       const item=decorItem(slotsIn[slot]);
@@ -100,7 +146,22 @@
         .map((item,i)=>presetPlaced(item.id,'obj-vista-'+(i+1),i+1));
     }
     placed.sort((a,b)=>a.z-b.z);
-    return{slots,placed,inventory:cleanDecorInventory(src.inventory)};
+    return{id:typeof src.id==='string'&&src.id?src.id:'habitacion-'+((idx||0)+1),
+      name:typeof src.name==='string'&&src.name?src.name:(D.ROOM_NAMES[idx||0]||'Salón'),
+      slots,placed};
+  }
+  function homeView(home){
+    const src=isObj(home)?home:{};
+    const inventory=cleanDecorInventory(src.inventory);
+    if(Array.isArray(src.rooms)&&src.rooms.length){
+      const rooms=src.rooms.slice(0,MAX_ROOMS).map((r,i)=>roomView(r,i));
+      const active=rooms.find(r=>r.id===src.activeRoomId)||rooms[0];
+      return{slots:active.slots,placed:active.placed,inventory,rooms,
+        activeRoomId:active.id,activeRoomName:active.name};
+    }
+    const room=roomView(src,0);
+    return{slots:room.slots,placed:room.placed,inventory,rooms:[room],
+      activeRoomId:room.id,activeRoomName:room.name};
   }
   // Sanea una lista de colocadas: ids válidos, posiciones dentro de la
   // habitación, uids únicos, z reordenado 1..n y tope de MAX_PLACED
@@ -136,12 +197,23 @@
   }
   const isValidFriendCode=code=>normalizeFriendCode(code)===code;
   function freshSent(date){return{date:date||'',stickers:{},gifts:{},useful:{},caresses:{},giftCount:0,usefulRewarded:0,realGifts:{},realGiftCount:0}}
-  function freshHome(){return{slots:initialSlots(),inventory:initialInventory(),placed:initialPlaced(),ambients:[null,null,null],activeAmbient:null,nextUid:6}}
+  function freshRoom(id,name,placed){
+    return{id,name,slots:initialSlots(),placed:placed||[],
+      ambients:[null,null,null],activeAmbient:null};
+  }
+  function freshHome(){
+    return attachHomeMirrors({inventory:initialInventory(),
+      rooms:[freshRoom('habitacion-1','Salón',initialPlaced())],
+      activeRoomId:'habitacion-1',nextUid:6,nextRoomSeq:2,lampMigrated:true});
+  }
   function freshShell(){return{visible:true,color:'menta',pattern:'liso',sticker:null,ownedPatterns:['liso'],ownedStickers:freeShellStickers()}}
-  // Tutoriales guiados: qué guías ya se vieron (no reaparecen solas; se
-  // repiten desde el botón de ayuda) y si la pieza de práctica de la
-  // habitación ya se entregó. Ver docs/TUTORIALES.md.
-  function freshTutorials(){return{casa:false,casaGift:false}}
+  // Tutoriales guiados por pestaña: qué guías ya se vieron (no
+  // reaparecen solas; se repiten desde el botón de ayuda) y si la
+  // pieza de práctica de la habitación ya se entregó (casaGift).
+  const TUTORIAL_IDS=['inicio','jugar','tienda','huerto','casa','ficha','visitas'];
+  function freshTutorials(){
+    return{...Object.fromEntries(TUTORIAL_IDS.map(id=>[id,false])),casaGift:false};
+  }
   const TUTORIAL_GIFT_ID='planta-helecho'; // pieza sencilla y barata
   function freshSocial(){return{friendCode:generateFriendCode(),favorites:[],blocked:[],reported:[],guestbook:[],sent:freshSent(''),inbox:[],acceptedGiftIds:[],lastDemoGiftDay:'',nextGiftSeq:1}}
   function newWish(s,now,force){
@@ -317,27 +389,30 @@
     // progreso parcial guardado se conserva tal cual al recargar.
     out.pet.hatchTaps=out.pet.hatched?HATCH_TAPS
       :Math.max(0,Math.min(HATCH_TAPS-1,Math.floor(out.pet.hatchTaps)||0));
-    // Migración B1.1: el fondo sigue por huecos y el resto pasa a
-    // inventario + colocación libre, sin perder ni duplicar piezas.
-    // - Formato nuevo: se sanea tal cual (ids inválidos fuera, posiciones
-    //   dentro de la habitación, excedente del tope al inventario).
+    // Migración a habitaciones, sin perder ni duplicar piezas:
+    // - Formato actual (home.rooms): se sanea tal cual (ids inválidos
+    //   fuera, posiciones dentro, excedente del tope al inventario;
+    //   habitaciones de más del máximo devuelven sus objetos al
+    //   inventario compartido).
+    // - Una sola habitación (inventory + placed + ambients en home):
+    //   pasa a ser la primera («Salón») con todo lo suyo.
     // - Formato B1 (owned + 8 huecos): lo puesto en mueble/luz/planta/
-    //   cuadro/alfombra se convierte en instancias en posición preset y
-    //   lo poseído sin poner va al inventario con cantidad 1.
-    // - Sin casa (anterior a B1): rincón inicial completo.
+    //   cuadro/alfombra se convierte en instancias en posición preset
+    //   y lo poseído sin poner va al inventario con cantidad 1.
+    // - Sin casa (anterior a B1): casa inicial completa.
     const homeIn=isObj(s.home)?s.home:{};
     const slotsIn=isObj(homeIn.slots)?homeIn.slots:{};
     const cleanBackground=src=>Object.fromEntries(BACKGROUND_SLOTS.map(slot=>{
       const item=decorItem(src[slot]);
       return[slot,item&&item.slot===slot?item.id:initialDecor(slot).id];
     }));
-    const cleanAmbientPlaced=list=>cleanPlaced(list).placed;
-    const cleanAmbients=()=> [0,1,2].map(i=>{
-      const a=Array.isArray(homeIn.ambients)?homeIn.ambients[i]:null;
+    const cleanAmbients=srcAmbients=>[0,1,2].map(i=>{
+      const a=Array.isArray(srcAmbients)?srcAmbients[i]:null;
       if(!isObj(a))return null;
       const name=typeof a.name==='string'&&a.name?a.name:'Ambiente '+(i+1);
       if(Array.isArray(a.placed))
-        return{name,slots:cleanBackground(isObj(a.slots)?a.slots:{}),placed:cleanAmbientPlaced(a.placed)};
+        return{name,slots:cleanBackground(isObj(a.slots)?a.slots:{}),
+          placed:cleanPlaced(a.placed).placed};
       if(isObj(a.slots)){
         const placed=FREE_SLOTS.map(slot=>decorItem(a.slots[slot]))
           .filter(item=>item&&FREE_SLOTS.includes(item.slot))
@@ -346,38 +421,54 @@
       }
       return null;
     });
-    let home;
-    if(isObj(homeIn.inventory)||Array.isArray(homeIn.placed)){
-      const inventory=cleanDecorInventory(homeIn.inventory);
+    const cleanActiveAmbient=(value,ambients)=>
+      Number.isInteger(value)&&ambients[value]?value:null;
+    let inventory,rooms,activeRoomId,lampMigrated=homeIn.lampMigrated===true;
+    if(Array.isArray(homeIn.rooms)&&homeIn.rooms.length){
+      inventory=cleanDecorInventory(homeIn.inventory);
+      rooms=[];const seenRoomIds=new Set();
+      homeIn.rooms.forEach((roomIn,i)=>{
+        if(!isObj(roomIn))return;
+        const cleaned=cleanPlaced(roomIn.placed);
+        for(const[id,n]of Object.entries(cleaned.overflow))
+          inventory[id]=Math.min(999,(inventory[id]||0)+n);
+        if(rooms.length>=MAX_ROOMS){
+          // Habitación de más: sus objetos vuelven al inventario.
+          for(const o of cleaned.placed)
+            inventory[o.decorId]=Math.min(999,(inventory[o.decorId]||0)+1);
+          return;
+        }
+        let id=typeof roomIn.id==='string'&&roomIn.id?roomIn.id:'habitacion-'+(i+1);
+        while(seenRoomIds.has(id))id=id+'-bis';
+        seenRoomIds.add(id);
+        const ambients=cleanAmbients(roomIn.ambients);
+        rooms.push({id,
+          name:validateRoomName(roomIn.name).ok?roomIn.name.trim()
+            :(D.ROOM_NAMES[rooms.length]||'Habitación '+(rooms.length+1)),
+          slots:cleanBackground(isObj(roomIn.slots)?roomIn.slots:{}),
+          placed:cleaned.placed,ambients,
+          activeAmbient:cleanActiveAmbient(roomIn.activeAmbient,ambients)});
+      });
+      if(!rooms.length)rooms=[freshRoom('habitacion-1','Salón',[])];
+      activeRoomId=rooms.some(r=>r.id===homeIn.activeRoomId)
+        ?homeIn.activeRoomId:rooms[0].id;
+    }else if(isObj(homeIn.inventory)||Array.isArray(homeIn.placed)){
+      inventory=cleanDecorInventory(homeIn.inventory);
       const cleaned=cleanPlaced(homeIn.placed);
       for(const[id,n]of Object.entries(cleaned.overflow))
         inventory[id]=Math.min(999,(inventory[id]||0)+n);
-      const slots=cleanBackground(slotsIn);
-      // Un fondo puesto que no se posee vuelve a la pieza inicial (no se
-      // inventan unidades); las iniciales siempre están disponibles.
-      for(const slot of BACKGROUND_SLOTS){
-        const initialId=initialDecor(slot).id;
-        if(!inventory[initialId])inventory[initialId]=1;
-        if(!inventory[slots[slot]])slots[slot]=initialId;
-      }
-      for(const slot of FREE_SLOTS){
-        const initialId=initialDecor(slot).id;
-        if(!inventory[initialId]&&!cleaned.placed.some(o=>o.decorId===initialId))
-          inventory[initialId]=1;
-      }
-      const ambients=cleanAmbients();
-      const maxUid=cleaned.placed.reduce((max,o)=>{
-        const m=/^obj-(\d+)$/.exec(o.uid);return m?Math.max(max,+m[1]):max},0);
-      home={slots,inventory,placed:cleaned.placed,ambients,
-        activeAmbient:Number.isInteger(homeIn.activeAmbient)&&ambients[homeIn.activeAmbient]?homeIn.activeAmbient:null,
-        nextUid:Math.max(maxUid+1,Math.floor(homeIn.nextUid)||0,1)};
+      const ambients=cleanAmbients(homeIn.ambients);
+      rooms=[{id:'habitacion-1',name:'Salón',slots:cleanBackground(slotsIn),
+        placed:cleaned.placed,ambients,
+        activeAmbient:cleanActiveAmbient(homeIn.activeAmbient,ambients)}];
+      activeRoomId='habitacion-1';
     }else if(Array.isArray(homeIn.owned)||Object.keys(slotsIn).length){
       const owned=idList(homeIn.owned).filter(id=>decorItem(id));
       const slots8=Object.fromEntries(D.HOME_SLOTS.map(h=>{
         const item=decorItem(slotsIn[h.id]);
         return[h.id,item&&item.slot===h.id?item.id:initialDecor(h.id).id];
       }));
-      const inventory={};const placed=[];
+      inventory={};const placed=[];
       for(const slot of BACKGROUND_SLOTS){
         inventory[initialDecor(slot).id]=1;
         for(const id of owned)if(isBackgroundDecor(id)&&decorItem(id).slot===slot)inventory[id]=1;
@@ -389,16 +480,89 @@
         for(const id of owned)
           if(isFreeDecor(id)&&decorItem(id).slot===slot&&id!==placedId)inventory[id]=1;
         const initialId=initialDecor(slot).id;
-        if(initialId!==placedId&&!inventory[initialId])inventory[initialId]=1;
+        // La lámpara inicial la entrega la migración de la velita de
+        // abajo; aquí no se añade para no dar dos luces iniciales.
+        if(initialId!=='lampara-pie'&&initialId!==placedId&&!inventory[initialId])
+          inventory[initialId]=1;
       });
-      const ambients=cleanAmbients();
-      home={slots:cleanBackground(slots8),inventory,placed,ambients,
-        activeAmbient:Number.isInteger(homeIn.activeAmbient)&&ambients[homeIn.activeAmbient]?homeIn.activeAmbient:null,
-        nextUid:placed.length+1};
+      const ambients=cleanAmbients(homeIn.ambients);
+      rooms=[{id:'habitacion-1',name:'Salón',slots:cleanBackground(slots8),
+        placed,ambients,
+        activeAmbient:cleanActiveAmbient(homeIn.activeAmbient,ambients)}];
+      activeRoomId='habitacion-1';
     }else{
-      home=freshHome();
+      const fresh=freshHome();
+      inventory=fresh.inventory;rooms=fresh.rooms;
+      activeRoomId=fresh.activeRoomId;lampMigrated=true;
     }
-    out.home=home;
+    // Un fondo puesto que no se posee vuelve a la pieza inicial (no se
+    // inventan unidades); las iniciales de fondo siempre están.
+    for(const slot of BACKGROUND_SLOTS){
+      const initialId=initialDecor(slot).id;
+      if(!inventory[initialId])inventory[initialId]=1;
+      for(const room of rooms)
+        if(!inventory[room.slots[slot]])room.slots[slot]=initialId;
+    }
+    // Migración de la luz inicial, una sola vez (lampMigrated): la
+    // velita era la pieza inicial gratuita y no se podía comprar,
+    // vender ni regalar, así que la única velita de una partida
+    // anterior es esa inicial y pasa a ser la lámpara de pie en el
+    // mismo sitio (o en el inventario si estaba guardada). Si hubiera
+    // más de una, las de más constan adquiridas y se quedan: solo se
+    // convierte una. Sin velita (partida sucia) la lámpara inicial
+    // llega al inventario. Los ambientes que pedían velita pasan a
+    // pedir la lámpara. Después, la velita es comprable normal y ya
+    // no se toca nada comprado.
+    if(!lampMigrated){
+      let converted=false;
+      for(const room of rooms)for(const o of room.placed)
+        if(!converted&&o.decorId==='luz-velita'){
+          o.decorId='lampara-pie';converted=true;
+        }
+      if(!converted&&inventory['luz-velita']>0){
+        inventory['luz-velita']--;
+        if(!inventory['luz-velita'])delete inventory['luz-velita'];
+        inventory['lampara-pie']=(inventory['lampara-pie']||0)+1;
+        converted=true;
+      }
+      if(!converted)inventory['lampara-pie']=(inventory['lampara-pie']||0)+1;
+      for(const room of rooms)for(const a of room.ambients)
+        if(a)for(const o of a.placed)
+          if(o.decorId==='luz-velita')o.decorId='lampara-pie';
+      lampMigrated=true;
+    }
+    // Piezas iniciales gratuitas (precio 0): siempre hay una en algún
+    // sitio (inventario o puesta en alguna habitación). La lámpara de
+    // pie tiene precio normal y queda fuera a propósito: si se vende
+    // la inicial no reaparece al recargar (sin farmeo).
+    for(const slot of FREE_SLOTS){
+      const item=initialDecor(slot);
+      if(item.price===0&&!inventory[item.id]
+        &&!rooms.some(r=>r.placed.some(o=>o.decorId===item.id)))
+        inventory[item.id]=1;
+    }
+    // Uids únicos entre habitaciones y contadores por encima de todo
+    // lo existente, para que poner objetos o comprar habitación nunca
+    // reutilice un identificador.
+    let maxUid=0;
+    for(const room of rooms)for(const o of room.placed){
+      const m=/^obj-(\d+)$/.exec(o.uid);
+      if(m)maxUid=Math.max(maxUid,+m[1]);
+    }
+    const seenUids=new Set();
+    for(const room of rooms)for(const o of room.placed){
+      if(seenUids.has(o.uid))o.uid='obj-'+(++maxUid);
+      seenUids.add(o.uid);
+    }
+    let maxRoomSeq=1;
+    for(const room of rooms){
+      const m=/^habitacion-(\d+)$/.exec(room.id);
+      if(m)maxRoomSeq=Math.max(maxRoomSeq,+m[1]);
+    }
+    out.home=attachHomeMirrors({inventory,rooms,activeRoomId,
+      nextUid:Math.max(maxUid+1,Math.floor(homeIn.nextUid)||0,1),
+      nextRoomSeq:Math.max(maxRoomSeq+1,Math.floor(homeIn.nextRoomSeq)||0,2),
+      lampMigrated});
     const shellIn=isObj(s.shell)?s.shell:{};
     const ownedPatterns=idList(shellIn.ownedPatterns).filter(id=>D.SHELL_PATTERNS.some(p=>p.id===id));
     if(!ownedPatterns.includes('liso'))ownedPatterns.unshift('liso');
@@ -450,11 +614,14 @@
       acceptedGiftIds:idList(socialIn.acceptedGiftIds).slice(-100),
       lastDemoGiftDay:typeof socialIn.lastDemoGiftDay==='string'?socialIn.lastDemoGiftDay:'',
       nextGiftSeq:Math.max(1,Math.floor(socialIn.nextGiftSeq)||1)};
-    // Migración tutoriales: partidas anteriores no traen el campo y se
-    // les ofrece la guía la primera vez que entren en Casa; valores
-    // raros se sanean a booleanos sin tocar el resto de la partida.
+    // Migración tutoriales por pestaña: partidas anteriores solo
+    // traen casa/casaGift (o ni eso) y se les ofrece cada guía la
+    // primera vez que entren en su pestaña; lo ya visto se conserva
+    // y los valores raros se sanean a booleanos.
     const tutorialsIn=isObj(s.tutorials)?s.tutorials:{};
-    out.tutorials={casa:!!tutorialsIn.casa,casaGift:!!tutorialsIn.casaGift};
+    out.tutorials={...Object.fromEntries(
+      TUTORIAL_IDS.map(id=>[id,!!tutorialsIn[id]])),
+      casaGift:!!tutorialsIn.casaGift};
     ensureDaily(out,now);return out;
   }
   function addXp(s,amount,now,msgs){
@@ -652,6 +819,16 @@
     if(kind==='decor'){s.counters.decorBuys=(s.counters.decorBuys||0)+1;progress(s,'decor',now,msgs)}
     return{ok:true,msgs,price};
   }
+  // Si un fondo se queda sin unidades (venta o regalo), todas las
+  // habitaciones y ambientes que lo lucían vuelven a la pieza inicial.
+  function fallbackBackgroundEverywhere(s,item){
+    const fallback=initialDecor(item.slot).id;
+    for(const room of roomsOf(s)){
+      if(room.slots[item.slot]===item.id)room.slots[item.slot]=fallback;
+      for(const a of room.ambients)
+        if(a&&a.slots[item.slot]===item.id)a.slots[item.slot]=fallback;
+    }
+  }
   function sell(s,kind,id,now=Date.now()){
     const msgs=[];let value=0;const inv=s.inventory;
     const take=(obj,key,val)=>{if((obj[key]||0)<1)return false;obj[key]--;value=val;return true};
@@ -669,18 +846,13 @@
       if(!item)msgs.push('Esa decoración no existe.');
       else if(item.price===0)msgs.push('La pieza inicial del rincón no se vende.');
       else if((s.home.inventory[id]||0)<1)
-        msgs.push(placedCount(s,id)?'Está puesta en tu habitación: retírala al inventario para venderla.'
+        msgs.push(placedCount(s,id)?'Está puesta en una habitación: retírala al inventario para venderla.'
           :'No tienes esa decoración en tu inventario.');
       else{
         s.home.inventory[id]--;if(!s.home.inventory[id])delete s.home.inventory[id];
         value=item.sell;ok=true;
-        // Si era el fondo puesto y ya no queda ninguna, vuelve la inicial
-        // (también en los ambientes guardados que la usaran).
-        if(isBackgroundDecor(id)&&!s.home.inventory[id]){
-          const fallback=initialDecor(item.slot).id;
-          if(s.home.slots[item.slot]===id)s.home.slots[item.slot]=fallback;
-          for(const a of s.home.ambients)if(a&&a.slots[item.slot]===id)a.slots[item.slot]=fallback;
-        }
+        if(isBackgroundDecor(id)&&!s.home.inventory[id])
+          fallbackBackgroundEverywhere(s,item);
       }
     }
     else if(kind==='shell-pattern'){
@@ -813,13 +985,18 @@
     return{face:'bien',text:'Estoy bien, gracias.'};
   }
   // --- B1.1: rincón-casa (fondo por huecos + colocación libre) ---
+  // Piezas del tema que faltan para la habitación activa: cuenta el
+  // inventario compartido y lo ya puesto en ella; lo puesto en otra
+  // habitación no sirve aquí (no se le quita a la otra), así que el
+  // lote puede comprar otra copia para esta.
   function themeMissing(s,themeId){
     const theme=D.THEMES.find(t=>t.id===themeId);
     if(!theme)return[];
-    return D.HOME_SLOTS.map(h=>theme.slots[h.id]).filter(id=>ownedCount(s,id)<1);
+    return D.HOME_SLOTS.map(h=>theme.slots[h.id])
+      .filter(id=>availableCount(s,id)<1);
   }
   // Lote del tema: 20% de descuento sobre las piezas que aún faltan
-  // (contando inventario + colocadas).
+  // para la habitación activa (ver themeMissing).
   function themePrice(s,themeId){
     const missing=themeMissing(s,themeId);
     if(!missing.length)return 0;
@@ -845,12 +1022,13 @@
   }
   function nextPlacedUid(s){
     let uid;
-    do{uid='obj-'+(s.home.nextUid++||1)}while(s.home.placed.some(o=>o.uid===uid));
+    do{uid='obj-'+(s.home.nextUid++||1)}
+    while(roomsOf(s).some(r=>r.placed.some(o=>o.uid===uid)));
     return uid;
   }
   // Sitio libre razonable cerca de su posición preset, sin tapar a otros.
   function freeSpot(s,decorId,size){
-    const preset=PRESET_POS[decorItem(decorId).slot];
+    const preset=presetFor(decorId);
     const candidates=[{x:preset.x,y:preset.y}];
     for(const y of[24,42,60,78])for(const x of[16,34,50,66,84])candidates.push({x,y});
     const clamped=candidates.map(c=>clampPlaced(c.x,c.y,size,decorItem(decorId).slot))
@@ -872,7 +1050,7 @@
       return{ok:false,msgs:['No tienes esa pieza en tu inventario.']};
     if(s.home.placed.length>=MAX_PLACED)
       return{ok:false,msgs:['Tu habitación ya tiene '+MAX_PLACED+' objetos puestos. Retira alguno al inventario para poner otro.']};
-    const size=pos&&PLACED_SIZES[pos.size]?pos.size:PRESET_POS[item.slot].size;
+    const size=pos&&PLACED_SIZES[pos.size]?pos.size:presetFor(decorId).size;
     const spot=pos&&Number.isFinite(+pos.x)&&Number.isFinite(+pos.y)
       ?clampPlaced(pos.x,pos.y,size,item.slot):freeSpot(s,decorId,size);
     s.home.inventory[decorId]--;
@@ -966,7 +1144,7 @@
     const freeIds=FREE_SLOTS.map(slot=>theme.slots[slot]);
     const already=BACKGROUND_SLOTS.every(slot=>s.home.slots[slot]===theme.slots[slot])
       &&s.home.placed.length===freeIds.length
-      &&freeIds.every(id=>placedCount(s,id)===1);
+      &&freeIds.every(id=>roomPlacedCount(s,s.home.activeRoomId,id)===1);
     if(already)return{ok:true,changed:false,msgs:['Tu rincón ya luce el tema «'+theme.name+'».']};
     if(s.home.placed.length&&!(opts&&opts.confirmReplace))
       return{ok:false,needsConfirm:true,msgs:['Colocar el conjunto retirará lo que tienes puesto a tu inventario. No perderás ningún objeto.']};
@@ -1045,6 +1223,95 @@
     diary(s,'Cargó el Ambiente '+(idx+1)+' en su rincón.',now,'decor');
     return{ok:true,changed:true,missing,msgs};
   }
+  // --- Habitaciones comprables ---
+  // Nombre de habitación: corto, sin enlaces ni palabras vetadas (se
+  // puede enseñar en visitas). Declarada con function para que
+  // normalize() pueda sanear nombres guardados.
+  function validateRoomName(name){
+    if(typeof name!=='string'||!name.trim())
+      return{ok:false,msg:'Escribe un nombre para la habitación.'};
+    const clean=name.trim();
+    const length=[...clean].length;
+    if(length<2)return{ok:false,msg:'El nombre es demasiado corto: mínimo 2 caracteres.'};
+    if(length>24)return{ok:false,msg:'El nombre es demasiado largo: máximo 24 caracteres.'};
+    const lower=clean.toLowerCase();
+    if(/https?:|www\.|@/.test(lower)
+      ||/[a-z0-9-]+\.(com|es|net|org|io|gg|xyz|info|me|co|eu)\b/.test(stripAccents(lower)))
+      return{ok:false,msg:'El nombre no puede llevar enlaces ni direcciones.'};
+    if(!/^[\p{L}\p{N} _-]+$/u.test(clean))
+      return{ok:false,msg:'Usa solo letras, números, espacios, guiones y guiones bajos.'};
+    const normalized=stripAccents(lower);
+    const tokens=normalized.split(/[^a-z0-9]+/).filter(Boolean);
+    const compact=normalized.replace(/[^a-z0-9]/g,'');
+    for(const word of D.BANNED_WORDS){
+      const banned=stripAccents(word.toLowerCase()).replace(/[^a-z0-9]/g,'');
+      if(tokens.includes(banned)||compact.includes(banned))
+        return{ok:false,msg:'Ese nombre no está permitido. Prueba con otro.'};
+    }
+    return{ok:true,msg:'Nombre válido.',name:clean};
+  }
+  // Precio de la siguiente habitación, o null si ya tiene el máximo.
+  function roomPrice(s){
+    const count=roomsOf(s).length;
+    return count>=MAX_ROOMS?null:D.ROOM_PRICES[count-1];
+  }
+  // Comprar una habitación nueva: fondo inicial, sin objetos puestos
+  // (se decora desde el inventario compartido) y queda como activa
+  // para estrenarla. Sin nombre se elige el primero libre de la lista.
+  function buyRoom(s,name,now=Date.now()){
+    const msgs=[];ensureDaily(s,now);
+    if(!roomsOf(s).length)
+      return{ok:false,code:'sin-casa',price:null,
+        msgs:['Tu casa aún no está preparada. Recarga la partida.']};
+    if(typeof name==='number'){now=name;name=null}
+    const price=roomPrice(s);
+    if(price===null)
+      return{ok:false,code:'max',price:null,msgs:['Ya tienes '+MAX_ROOMS
+        +' habitaciones, el máximo. ¡Tu casa ya es grande!']};
+    let roomName;
+    if(name===null||name===undefined||name===''){
+      roomName=D.ROOM_NAMES.find(n=>!roomsOf(s).some(r=>r.name===n))
+        ||'Habitación '+(roomsOf(s).length+1);
+    }else{
+      const valid=validateRoomName(name);
+      if(!valid.ok)return{ok:false,code:'name',price,msgs:[valid.msg]};
+      roomName=valid.name;
+    }
+    if(s.coins<price){
+      const missing=price-s.coins;
+      return{ok:false,code:'coins',price,missing,msgs:['La habitación nueva cuesta '
+        +price+' monedas y te faltan '+missing+'. Sin prisa: misiones, deseos '
+        +'y minijuegos van sumando.']};
+    }
+    s.coins-=price;
+    if(!Number.isInteger(s.home.nextRoomSeq)||s.home.nextRoomSeq<2)
+      s.home.nextRoomSeq=roomsOf(s).length+1;
+    let id='habitacion-'+(s.home.nextRoomSeq++);
+    while(roomById(s,id))id='habitacion-'+(s.home.nextRoomSeq++);
+    const room=freshRoom(id,roomName,[]);
+    s.home.rooms.push(room);
+    s.home.activeRoomId=id;
+    s.counters.roomsBought=(s.counters.roomsBought||0)+1;
+    msgs.push('¡Habitación nueva! «'+roomName+'» por '+price
+      +' monedas. Decórala desde tu inventario.');
+    diary(s,'Estrenó una habitación nueva: '+roomName+'.',now,'room');
+    progress(s,'decor',now,msgs);
+    return{ok:true,price,room,msgs};
+  }
+  function setActiveRoom(s,roomId){
+    const room=roomById(s,roomId);
+    if(!room)return{ok:false,msgs:['Esa habitación no existe.']};
+    s.home.activeRoomId=room.id;
+    return{ok:true,room,msgs:[]};
+  }
+  function renameRoom(s,roomId,name){
+    const room=roomById(s,roomId);
+    if(!room)return{ok:false,msgs:['Esa habitación no existe.']};
+    const valid=validateRoomName(name);
+    if(!valid.ok)return{ok:false,code:'name',msgs:[valid.msg]};
+    room.name=valid.name;
+    return{ok:true,room,msgs:['Ahora se llama «'+valid.name+'».']};
+  }
   // --- B1: carcasa ---
   function setShell(s,patch,now=Date.now()){
     if(!isObj(patch))return{ok:false,msgs:['Nada que cambiar en la carcasa.']};
@@ -1078,7 +1345,6 @@
     return{ok:true,msgs:[next.visible?'Carcasa actualizada.':'Carcasa oculta. Tu cascarín, a lo grande.']};
   }
   // --- B1: apodos y moderación ---
-  const stripAccents=str=>str.normalize('NFD').replace(/[̀-ͯ]/g,'');
   function validateNickname(name){
     if(typeof name!=='string'||!name.trim())return{ok:false,msg:'Escribe un apodo.'};
     const nick=name.trim();
@@ -1263,7 +1529,7 @@
       if(decorItem(opts.itemId).price===0)return fail('La pieza inicial de tu rincón no se regala.');
       if(inventoryCount(s,opts.itemId)<1)
         return fail(placedCount(s,opts.itemId)
-          ?'Está puesta en tu habitación: retírala al inventario para regalarla.'
+          ?'Está puesta en una habitación: retírala al inventario para regalarla.'
           :'No tienes esa pieza en tu inventario.');
     }else if(opts.kind==='semilla'){
       if((s.inventory.seeds[opts.itemId]||0)<1)return fail('No tienes esa semilla.');
@@ -1285,9 +1551,8 @@
       s.home.inventory[opts.itemId]--;
       if(!s.home.inventory[opts.itemId]){
         delete s.home.inventory[opts.itemId];
-        const item=decorItem(opts.itemId);
-        if(isBackgroundDecor(opts.itemId)&&s.home.slots[item.slot]===opts.itemId)
-          s.home.slots[item.slot]=initialDecor(item.slot).id;
+        if(isBackgroundDecor(opts.itemId))
+          fallbackBackgroundEverywhere(s,decorItem(opts.itemId));
       }
     }else if(opts.kind==='semilla')s.inventory.seeds[opts.itemId]--;
     else{
@@ -1533,8 +1798,15 @@
   // «Poner». La marca casaGift se pone siempre al primer inicio, haya
   // regalo o no, para que repetir la guía nunca duplique la pieza ni
   // se pueda farmear colocando/vendiendo lo que ya se tenía.
+  function ensureTutorials(s){
+    s.tutorials={...freshTutorials(),
+      ...(isObj(s.tutorials)?s.tutorials:{})};
+    for(const id of TUTORIAL_IDS)s.tutorials[id]=!!s.tutorials[id];
+    s.tutorials.casaGift=!!s.tutorials.casaGift;
+    return s.tutorials;
+  }
   function startCasaTutorial(s){
-    if(!isObj(s.tutorials))s.tutorials=freshTutorials();
+    ensureTutorials(s);
     if(s.tutorials.casaGift)return{ok:true,gifted:false,msgs:[]};
     s.tutorials.casaGift=true;
     const hasFree=Object.entries(s.home.inventory||{})
@@ -1545,11 +1817,14 @@
     return{ok:true,gifted:true,itemId:TUTORIAL_GIFT_ID,
       msgs:['Te he dejado un '+item.name.toLowerCase()+' en tu inventario para practicar.']};
   }
-  // Terminar o saltar una guía la marca como vista: no vuelve a salir
-  // sola, pero puede repetirse desde la ayuda cuando se quiera.
+  // Terminar o saltar la guía de una pestaña la marca como vista: no
+  // vuelve a salir sola, pero puede repetirse desde la ayuda cuando
+  // se quiera. Ids válidos: TUTORIAL_IDS.
   function finishTutorial(s,id){
-    if(!isObj(s.tutorials))s.tutorials=freshTutorials();
-    if(id==='casa')s.tutorials.casa=true;
+    ensureTutorials(s);
+    if(!TUTORIAL_IDS.includes(id))
+      return{ok:false,msgs:['Esa guía no existe.']};
+    s.tutorials[id]=true;
     return{ok:true,msgs:[]};
   }
   function publicSnapshot(s){
@@ -1569,14 +1844,15 @@
   return {clamp,dayKey,HATCH_TAPS,levelFromXp,xpForLevel,stageFromXp,dominantSkill,createState,normalize,applyTime,
     hatch,care,buy,sell,equip,priceOf,plant,water,fertilize,harvest,expandGarden,cropProgress,cropReadyAt,
     canCook,cook,feedDish,claimMission,minigameFinish,mood,publicSnapshot,ensureDaily,diary,
-    decorItem,themeMissing,themePrice,applyDecor,buyTheme,placeTheme,applyTheme,saveAmbient,loadAmbient,setShell,
-    BACKGROUND_SLOTS,FREE_SLOTS,MAX_PLACED,PLACED_SIZES,RUG_SIZES,clampPlaced,homeView,
-    inventoryCount,placedCount,ownedCount,placeDecor,movePlaced,removePlaced,
+    decorItem,isInitialDecor,themeMissing,themePrice,applyDecor,buyTheme,placeTheme,applyTheme,saveAmbient,loadAmbient,setShell,
+    BACKGROUND_SLOTS,FREE_SLOTS,MAX_PLACED,MAX_ROOMS,PLACED_SIZES,RUG_SIZES,clampPlaced,homeView,roomView,
+    inventoryCount,placedCount,roomPlacedCount,ownedCount,availableCount,placeDecor,movePlaced,removePlaced,
+    activeRoom,roomById,roomPrice,buyRoom,setActiveRoom,renameRoom,validateRoomName,
     bringToFront,sendToBack,flipPlaced,resizePlaced,
     validateNickname,giftTray,socialGesture,receiveGesture,toggleFavorite,blockProfile,
     validGiftItem,giftItemInfo,giftableItems,giftBuyPrice,canSendRealGift,sendRealGift,
     recordRemoteGiftSent,recordRemoteGiftAccepted,recordRemoteHelp,
     receiveRealGift,acceptGift,maybeDemoGift,helpNeighbor,receiveHelp,
     unblockProfile,reportProfile,isValidFriendCode,normalizeFriendCode,
-    startCasaTutorial,finishTutorial,TUTORIAL_GIFT_ID};
+    startCasaTutorial,finishTutorial,TUTORIAL_GIFT_ID,TUTORIAL_IDS,freshTutorials};
 });

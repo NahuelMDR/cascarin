@@ -79,6 +79,14 @@ function leerPartida() {
   const crudo = dom.window.localStorage.getItem(CLAVE_PARTIDA);
   return crudo ? JSON.parse(crudo) : null;
 }
+
+// Objetos puestos en la habitación activa (la partida guarda rooms).
+function colocadas(partida) {
+  const p = partida || leerPartida();
+  const rooms = (p.home && p.home.rooms) || [];
+  const activa = rooms.find(r => r.id === p.home.activeRoomId) || rooms[0];
+  return activa ? activa.placed : ((p.home && colocadas(p)) || []);
+}
 function pulsar(el, que) {
   afirmar(el, 'falta en el contrato: ' + que);
   afirmar(!el.disabled, que + ' está deshabilitado');
@@ -304,7 +312,7 @@ async function principal() {
     await irACategoriaTienda('decoracion', 'planta');
     const tarjeta = () => $('#tab-tienda [data-shop-detail="decor:planta-flores"]');
     afirmar(tarjeta(), 'falta la tarjeta de la maceta de flores en Tienda→Decoración');
-    const puestasAntes = leerPartida().home.placed.length;
+    const puestasAntes = colocadas().length;
     pulsar(tarjeta().querySelector('[data-buy="decor:planta-flores"]'), 'comprar maceta');
     await esperar(120);
     pulsar(tarjeta().querySelector('[data-buy="decor:planta-flores"]'), 'comprar otra maceta');
@@ -312,7 +320,7 @@ async function principal() {
     const partida = leerPartida();
     afirmar(partida.home.inventory['planta-flores'] === 2,
       'inventario con 2 unidades: ' + JSON.stringify(partida.home.inventory));
-    afirmar(partida.home.placed.length === puestasAntes,
+    afirmar(colocadas(partida).length === puestasAntes,
       'comprar nunca coloca sola');
     afirmar(tarjeta().textContent.includes('Tienes 2'),
       'la tarjeta muestra «Tienes 2»: ' + tarjeta().textContent.trim());
@@ -328,13 +336,13 @@ async function principal() {
 
   let uidPuesta = null;
   await paso('poner desde el inventario y arrastrar con el dedo', async () => {
-    const puestasAntes = leerPartida().home.placed.length;
+    const puestasAntes = colocadas().length;
     pulsar($('[data-inventory="planta-flores"] [data-place-decor]'), 'Poner maceta');
     await esperar(150);
     const partida = leerPartida();
-    afirmar(partida.home.placed.length === puestasAntes + 1, 'una instancia más puesta');
+    afirmar(colocadas(partida).length === puestasAntes + 1, 'una instancia más puesta');
     afirmar(partida.home.inventory['planta-flores'] === 1, 'consume una del inventario');
-    const puesta = partida.home.placed.find(o => o.decorId === 'planta-flores');
+    const puesta = colocadas(partida).find(o => o.decorId === 'planta-flores');
     uidPuesta = puesta.uid;
     const item = $('.placed-item[data-uid="' + uidPuesta + '"]');
     afirmar(item && item.classList.contains('selected'), 'queda seleccionada al ponerla');
@@ -346,7 +354,7 @@ async function principal() {
     item.dispatchEvent(eventoPuntero('pointermove', 270, 60));
     item.dispatchEvent(eventoPuntero('pointerup', 270, 60));
     await esperar(150);
-    const movida = leerPartida().home.placed.find(o => o.uid === uidPuesta);
+    const movida = colocadas().find(o => o.uid === uidPuesta);
     afirmar(movida.x > 70 && movida.y < 40,
       'arrastrada a la esquina: ' + movida.x + ',' + movida.y);
     afirmar(movida.x <= 88 && movida.y >= 13, 'con clamp dentro de la habitación');
@@ -356,10 +364,10 @@ async function principal() {
 
   await paso('mini-barra: Mover y tocar sitio, girar, tamaño, frente y guardar', async () => {
     // Tocar fuera sin «Mover» deselecciona sin mover el objeto.
-    const antes = leerPartida().home.placed.find(o => o.uid === uidPuesta);
+    const antes = colocadas().find(o => o.uid === uidPuesta);
     simularHabitacion().dispatchEvent(eventoPuntero('click', 60, 240));
     await esperar(120);
-    let puesta = leerPartida().home.placed.find(o => o.uid === uidPuesta);
+    let puesta = colocadas().find(o => o.uid === uidPuesta);
     afirmar(puesta.x === antes.x && puesta.y === antes.y,
       'tocar fuera sin Mover ha movido el objeto');
     afirmar(!$('.placed-bar'), 'tocar fuera no deselecciona (sigue la mini-barra)');
@@ -373,17 +381,17 @@ async function principal() {
     afirmar($('.casa-hint'), 'Mover no muestra la pista de tocar el sitio');
     simularHabitacion().dispatchEvent(eventoPuntero('click', 60, 240));
     await esperar(150);
-    puesta = leerPartida().home.placed.find(o => o.uid === uidPuesta);
+    puesta = colocadas().find(o => o.uid === uidPuesta);
     afirmar(puesta.x < 35 && puesta.y > 65,
       'tocar el sitio con Mover la suelta ahí: ' + puesta.x + ',' + puesta.y);
     afirmar(!$('.casa-hint'), 'la pista de Mover sigue tras soltar');
     pulsar($('[data-placed-action="flip"]'), 'Girar en la mini-barra');
     await esperar(100);
-    puesta = leerPartida().home.placed.find(o => o.uid === uidPuesta);
+    puesta = colocadas().find(o => o.uid === uidPuesta);
     afirmar(puesta.flip === true, 'espejo aplicado al girar');
     pulsar($('[data-placed-action="size"]'), 'Tamaño en la mini-barra');
     await esperar(100);
-    puesta = leerPartida().home.placed.find(o => o.uid === uidPuesta);
+    puesta = colocadas().find(o => o.uid === uidPuesta);
     afirmar(puesta.size === 'grande' && puesta.x >= 17 && puesta.y <= 83,
       'Tamaño pasa a grande con clamp: ' + puesta.size + ' ' + puesta.x + ',' + puesta.y);
     pulsar($('[data-placed-action="more"]'), 'Más en la mini-barra');
@@ -395,8 +403,8 @@ async function principal() {
     pulsar($('[data-placed-action="front"]'), 'Frente en «Más»');
     await esperar(100);
     let partida = leerPartida();
-    puesta = partida.home.placed.find(o => o.uid === uidPuesta);
-    afirmar(puesta.z === Math.max(...partida.home.placed.map(o => o.z)), 'traída al frente');
+    puesta = colocadas(partida).find(o => o.uid === uidPuesta);
+    afirmar(puesta.z === Math.max(...colocadas(partida).map(o => o.z)), 'traída al frente');
     if (!$('[data-placed-action="back"]')) {
       pulsar($('[data-placed-action="more"]'), 'Más otra vez');
       await esperar(80);
@@ -404,12 +412,12 @@ async function principal() {
     pulsar($('[data-placed-action="back"]'), 'Atrás en «Más»');
     await esperar(100);
     partida = leerPartida();
-    puesta = partida.home.placed.find(o => o.uid === uidPuesta);
-    afirmar(puesta.z === Math.min(...partida.home.placed.map(o => o.z)), 'mandada atrás');
+    puesta = colocadas(partida).find(o => o.uid === uidPuesta);
+    afirmar(puesta.z === Math.min(...colocadas(partida).map(o => o.z)), 'mandada atrás');
     pulsar($('[data-placed-action="remove"]'), 'Guardar en la mini-barra');
     await esperar(120);
     const tras = leerPartida();
-    afirmar(!tras.home.placed.some(o => o.uid === uidPuesta), 'ya no está puesta');
+    afirmar(!colocadas(tras).some(o => o.uid === uidPuesta), 'ya no está puesta');
     afirmar(tras.home.inventory['planta-flores'] === 2, 'vuelve al inventario sin perderse');
     afirmar(!$('.placed-bar'), 'la mini-barra sigue tras guardar el objeto');
     anotarTexto();
